@@ -40,14 +40,24 @@ def score_job(intent: IntentModel, tags: list[str], salary: Salary | None, setti
 
     points = settings.scoring.level_points
     contributions = []
+    open_to = required.get("location")  # with location requires, only the places they allow can be taken
+    neutral_place = False  # a place that can be taken and that no soft entry governs is worth 0
     for tag in dict.fromkeys(tags):
-        governing = intent.governing(tag)  # location: only the most specific entry counts
-        if governing is None:
+        parsed = parse_ref(tag)
+        if parsed.dimension == "location" and open_to and not {tag, parsed.parent} & open_to:
             continue
-        ref = governing[0]
-        level = effective_level(intent, ref, expanded)
-        if not level.hard:
-            contributions.append((ref, level, points[level.value]))
+        governing = intent.governing(tag)  # location: only the most specific entry counts
+        level = effective_level(intent, governing[0], expanded) if governing else None
+        if level is not None and not level.hard:
+            contributions.append((governing[0], level, points[level.value]))
+        elif parsed.dimension == "location":
+            neutral_place = True
+    # A posting offered in several places is taken in one of them: location counts once, by its best place.
+    places = [i for i, (ref, _, _) in enumerate(contributions) if parse_ref(ref).dimension == "location"]
+    if places:
+        best = max(places, key=lambda i: contributions[i][2])
+        keep = None if neutral_place and contributions[best][2] < 0 else best
+        contributions = [item for i, item in enumerate(contributions) if i == keep or i not in places]
     score = sum(value for _, _, value in contributions)
     below_floor = False
 

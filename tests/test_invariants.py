@@ -92,18 +92,28 @@ def independent_recommended(intent_spec: dict, tags: list[str], threshold: float
     for refs in requires.values():
         if not refs & expanded:
             return False
-    total = 0
+    total, places = 0, []
+    open_to = requires.get("location")
     for tag in tags:
+        if tag.startswith("location.") and open_to:
+            country = tag.rsplit(".", 1)[0] if tag.count(".") == 2 else None
+            if tag not in open_to and country not in open_to:
+                continue  # a place the location requires leave out cannot be taken
         ref = tag
         if ref not in entries and tag.startswith("location.") and tag.count(".") == 2:
             ref = tag.rsplit(".", 1)[0]  # fall back to the country entry
+        value = 0  # a place without a soft entry is worth 0
         if ref in entries:
             level = entries[ref]["level"]
             for exc in entries[ref].get("exceptions", []):
                 if exc["when"] in expanded:
                     level = exc["level"]
-            total += POINTS.get(level, 0)
-    return total >= threshold
+            value = POINTS.get(level, 0)
+        if tag.startswith("location."):
+            places.append(value)
+        else:
+            total += value
+    return total + (max(places) if places else 0) >= threshold  # location counts once, by its best place
 
 
 def random_spec(rng: random.Random) -> dict:

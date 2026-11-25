@@ -47,6 +47,49 @@ def test_location_most_specific_entry_wins_and_is_counted_once():
     assert score(spec, ["location.china.beijing"]).score == -1
 
 
+def test_a_posting_in_several_places_counts_location_once_by_its_best_place():
+    spec = {
+        "location": {
+            "us": {"level": "prefer"},
+            "us.fremont": {"level": "strong_prefer"},
+            "us.milpitas": {"level": "strong_prefer"},
+            "us.chicago": {"level": "avoid"},
+            "us.atlanta": {"level": "avoid"},
+        },
+        "role": {"ml_engineering": {"level": "strong_prefer"}},
+    }
+    assert score(spec, ["location.us.fremont", "location.us.milpitas"]).score == 2
+    assert score(spec, ["location.us.chicago", "location.us.fremont", "location.us.atlanta"]).score == 2
+    assert score(spec, ["location.us.chicago", "location.us.atlanta"]).score == -1
+    assert score(spec, ["location.us.seattle", "location.us.portland"]).score == 1  # both fall back to the country
+    result = score(spec, ["location.us.chicago", "location.us.fremont", "role.ml_engineering"])
+    assert result.score == 2 + 2
+    assert sorted(ref for ref, _, _ in result.contributions) == ["location.us.fremont", "role.ml_engineering"]
+
+
+def test_a_hard_location_constraint_still_reads_every_place():
+    spec = {"location": {"us": {"level": "require"}, "us.fremont": {"level": "strong_prefer"}}}
+    assert not score(spec, ["location.us.fremont", "location.china.shanghai"]).excluded
+    spec = {"location": {"us.fremont": {"level": "strong_prefer"}, "us.chicago": {"level": "exclude"}}}
+    assert score(spec, ["location.us.fremont", "location.us.chicago"]).excluded
+
+
+def test_a_place_that_can_be_taken_without_a_soft_entry_is_worth_zero():
+    spec = {"location": {"us.chicago": {"level": "avoid"}}}
+    assert score(spec, ["location.us.chicago", "location.us.denver"]).score == 0
+    spec = {"location": {"us": {"level": "require"}, "us.chicago": {"level": "avoid"}}}
+    assert score(spec, ["location.us.chicago", "location.us.denver"]).score == 0
+    assert score(spec, ["location.us.chicago", "location.canada.toronto"]).score == -1  # Toronto cannot be taken
+
+
+def test_places_outside_the_location_requires_do_not_count():
+    spec = {"location": {"us": {"level": "require"}, "china.shanghai": {"level": "strong_prefer"}}}
+    result = score(spec, ["location.china.shanghai", "location.us.seattle"])
+    assert not result.excluded
+    assert result.score == 0
+    assert result.contributions == ()
+
+
 def test_excluded_country_excludes_its_cities():
     spec = {"location": {"china": {"level": "exclude"}}}
     assert score(spec, ["location.china.shanghai"]).excluded
