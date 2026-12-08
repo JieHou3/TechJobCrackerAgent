@@ -88,6 +88,6 @@ macOS arm64 已验证双宿主接入与合成流程；Linux 有 CI 覆盖，桌�
 
 Python 处理领域逻辑，SQLite 保存岗位、偏好版本和操作记录，通过 MCP 向两个宿主提供工具。模型负责理解文本；[打分](src/intent_job_agent/scoring.py)、[每日选择](src/intent_job_agent/selection.py)和[历史回放](src/intent_job_agent/replay.py)由确定性代码完成。简历背景不参与偏好打分。[联网复盘模块](src/intent_job_agent/network_dreaming.py)负责持久化待办、来源校验、经验期限与反证更新；模型整理失败不会重新执行业务任务。
 
-使用细节见[使用指南](docs/usage.md)，需求见[产品规格](spec.md)。参与开发前请阅读[开发约定](CLAUDE.md)。
+使用细节见[使用指南](docs/usage.md)，需求见[产品规格](spec.md)。想提 issue 或 PR，请先看[贡献指南](CONTRIBUTING.md)；完整的开发约定在 [CLAUDE.md](CLAUDE.md)。
 
 采用 AGPL-3.0-only 许可证。岗位发现与投递复用 [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot)，来源说明见 [NOTICE.md](NOTICE.md)。
