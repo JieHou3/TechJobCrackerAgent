@@ -6,6 +6,8 @@
 
 用户clone仓库，按README安装锁定依赖、准备自己的配置与资料，在Codex或Claude Code使用共用skills和stdio MCP，完成现有找岗位、反馈校准、清单和投递流程。宿主负责对话理解，确定性工具负责schema、领域一致性和写入校验。不是自建宿主或免配置自动投递服务。
 
+本 fork 的 Codex 申请准备功能见[表单复核规格](specs/application-review.md)及其[决定记录](specs/application-review.decisions.md)。
+
 ### 1.1 A找岗位与B投递
 
 A保留4.1–4.9；B保留4.10及填表模块；JSON/CSV/applications是交接，B不读意图、投递结果不作label。首次配置与离线合成闭环按源码验收执行，不以连续两周真实业务试跑阻塞工程交付，也不得谎称达标。基础推荐可选Codex或Claude Code；实际投递后端仍需Claude Code、Chrome、Node/npx。

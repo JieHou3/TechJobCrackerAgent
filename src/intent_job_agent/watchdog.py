@@ -88,10 +88,49 @@ def _kill(pid: int) -> bool:
         return False
 
 
+def _windows_identity(pid: int) -> str | None:
+    """Creation time on the same process handle used to check for exit, including PID reuse."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel.GetProcessTimes.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.OpenProcess(0x00100000 | 0x1000, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+    if not handle:
+        error = ctypes.get_last_error()
+        if error == 87:  # ERROR_INVALID_PARAMETER for a PID that no longer exists
+            return None
+        raise ctypes.WinError(error)
+    try:
+        wait = kernel.WaitForSingleObject(handle, 0)
+        if wait == 0:  # terminated
+            return None
+        if wait != 258:  # anything other than WAIT_TIMEOUT is an error
+            raise ctypes.WinError(ctypes.get_last_error())
+        created, exited, system, user = (wintypes.FILETIME() for _ in range(4))
+        if not kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in (created, exited, system, user))):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return f"win32:{created.dwHighDateTime << 32 | created.dwLowDateTime}"
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def me() -> tuple[int, str]:
     """This process: its pid and start time (a tool server, as the apply_running table names it). Raises
     SubprocessError when ps cannot tell."""
     pid = os.getpid()
+    if sys.platform == "win32":
+        identity = _windows_identity(pid)
+        if identity is None:
+            raise subprocess.SubprocessError("Cannot identify the running Windows process")
+        return pid, identity
     return pid, processes()[pid].started
 
 
@@ -99,6 +138,11 @@ def alive(pid: int, started: str) -> bool:
     """Whether the process with this pid and start time still runs. Only a process list that could be read, or then
     the system itself, can say it is gone; when ps fails, or the list leaves the pid out while the system still has
     it, the process counts as alive (review #1)."""
+    if sys.platform == "win32":
+        try:
+            return _windows_identity(int(pid)) == started
+        except OSError:
+            return True
     try:
         proc = processes().get(int(pid))
     except (OSError, subprocess.SubprocessError):

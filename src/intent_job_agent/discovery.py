@@ -137,6 +137,7 @@ def _greenhouse(item: dict, board: str) -> dict:
     location = _object(item.get("location", {}), "location")
     departments = _objects(item.get("departments", []), "departments")
     attributes = _attributes(item, {"updated_at": "updated_at"})
+    attributes["greenhouse_post_id"] = _external_id(item.get("id"))
     if departments:
         attributes["department"] = "; ".join(_text(value.get("name"), "department name") for value in departments)
     # Greenhouse documents entity-encoded HTML, sometimes nested; decode only this provider's HTML.

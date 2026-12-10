@@ -10,6 +10,12 @@
 
 按一个岗位定制简历和求职信，可在 Codex 调用 `$resume-tailor`，在 Claude Code 调用 `/resume-tailor`。[配置和使用示例](docs/usage.md#按-jd-定制简历可选)
 
+## 用 Codex 准备 Greenhouse 申请（fork）
+
+在 Codex 中说「准备这个 Greenhouse 岗位的申请问题」，附上本地岗位编号。助手读取公开表单，给出原始链接、必填题、选项及需本人核对的事项。再次打开会读缓存，要求刷新时检查新版本。你可以将某题标为需复核、可手动填写或跳过选填题，历史记录按岗位和表单版本保存。[规格与验收场景](specs/application-review.md)
+
+该步骤直接通过 `prepare_application_review`、`get_application_review` 和 `revise_application_review` 三个 MCP 工具运行。Windows 宿主可将 stdio 启动命令设为本机 `uv.exe`，参数为 `--directory <本检出目录> run --locked intent-job-agent-mcp --config configs/default.yaml`。浏览器实际填写和最终提交属于独立步骤。
+
 ## 反馈怎样改变推荐
 
 默认每天最多展示 7 个推荐岗位和 3 个探索岗位。推荐取当前排序靠前的岗位，探索让你有机会重新考虑原先不太偏好的方向；两者都遵守硬性条件。

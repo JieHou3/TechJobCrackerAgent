@@ -16,6 +16,11 @@ from .replay import evaluate, replay
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS application_forms (
+    job_id TEXT NOT NULL, version INTEGER NOT NULL, at TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(job_id,version));
+CREATE TABLE IF NOT EXISTS application_form_reviews (
+    job_id TEXT NOT NULL, version INTEGER NOT NULL, question_key TEXT NOT NULL, revision INTEGER NOT NULL,
+    disposition TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(job_id,version,question_key,revision));
 CREATE TABLE IF NOT EXISTS tag_overrides (job_id TEXT PRIMARY KEY, tags TEXT NOT NULL, decided_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS labels (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, data TEXT NOT NULL,
                                    superseded INTEGER NOT NULL DEFAULT 0);

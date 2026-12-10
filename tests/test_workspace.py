@@ -155,7 +155,10 @@ def test_all_registered_nonlocal_tools_reject_direct_calls(tmp_path):
     # Original-tab inspection touches browser metadata; continuation also starts a worker. Neither is local-only.
     # Resume tailoring (specs/resume-tailor.md) adds 9: they read applicant files, run tectonic and a model CLI,
     # so none is a local read and local-only refuses them all.
-    assert len(TOOL_TIERS) == 67
+    # Application review adds a local snapshot read, an interactive fetch and an explicit review write.
+    assert "get_application_review" in LOCAL_READ_TOOLS
+    assert not {"prepare_application_review", "revise_application_review"} & LOCAL_READ_TOOLS
+    assert len(TOOL_TIERS) == 70
     assert LOCAL_READ_TOOLS <= TOOL_TIERS.keys()
     for name in TOOL_TIERS.keys() - LOCAL_READ_TOOLS:
         # Guard must run before even interpreting arguments/looking up personal input.
