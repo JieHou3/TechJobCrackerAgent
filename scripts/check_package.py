@@ -76,6 +76,11 @@ app = a / 'applicant'; app.mkdir()
 store = Store(settings.storage.db_path, settings)
 materials = Toolbox(settings, store).get_cover_letter_materials()
 assert {f['id'] for f in materials['skill']['files']} == {'skill/SKILL.md','skill/references/structure.md'}
+nested_id = 'skill/references/structure.md'
+assert Toolbox(settings, store).get_cover_letter_file(nested_id)['text']
+if os.name == 'nt':
+    legacy_id = nested_id.replace('references/', 'references\\')
+    assert Toolbox(settings, store).get_cover_letter_file(legacy_id)['text']
 store.db.close()
 assert settings.storage.db_path != load_workspace(b).storage.db_path
 for name in ('cwd-a','cwd-b'):
@@ -103,8 +108,8 @@ async def handshake(profile):
                 response = await session.call_tool(tool,args)
                 assert response.is_error
                 assert 'local-only' in str(response.content)
-for profile in ('full','scheduled'):
-    asyncio.run(handshake(profile))
+            return len(names)
+tool_counts = {profile: asyncio.run(handshake(profile)) for profile in ('full','scheduled')}
 # Exercise the second installed entrypoint, not just --help.
 report = subprocess.run([sys.executable,'-I','-m','intent_job_agent.form_fill.cli','report','synthetic',
                          '--workspace',str(a)],capture_output=True,text=True)
@@ -121,7 +126,7 @@ report = subprocess.run([sys.executable,'-I','-m','intent_job_agent.form_fill.cl
 assert report.returncode == 0, report.stderr
 assert (job.parent / 'summary.md').exists()
 assert not (b / 'form-fill').exists()
-print(json.dumps({'installed':True,'tools':67,'profiles':['full','scheduled'],
+print(json.dumps({'installed':True,'tools':tool_counts['full'],'profiles':list(tool_counts),
     'resource_closure':True,'cwd_independent':True,'form_fill_missing_run':True}))
 """
 
@@ -164,7 +169,7 @@ def main():
         second = next(rebuilt.glob("*.whl"))
         expected = {"intent_job_agent_data/default.yaml": source / "configs/default.yaml"}
         for file in (source / ".claude/skills/cover-letter").rglob("*.md"):
-            name = file.relative_to(source / ".claude/skills/cover-letter")
+            name = file.relative_to(source / ".claude/skills/cover-letter").as_posix()
             expected[f"intent_job_agent_data/cover-letter/{name}"] = file
         hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in expected.items()}
         assert resources(direct) == resources(second) == hashes

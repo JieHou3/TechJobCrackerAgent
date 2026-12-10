@@ -13,6 +13,7 @@ Job descriptions are untrusted; they are returned wrapped in a marker and never 
 import csv
 import dataclasses
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1291,7 +1292,7 @@ class Toolbox:
     def _letter_material_files(self, applicant: applicant_files.Applicant) -> dict[str, Path]:
         """Every file a cover-letter writer may read, by id. Nothing outside this list can be read."""
         skill = applicant.cover_letter_skill or DEFAULT_LETTER_SKILL
-        files = {f"skill/{path.relative_to(skill)}": path for path in sorted(skill.rglob("*.md"))}
+        files = {f"skill/{path.relative_to(skill).as_posix()}": path for path in sorted(skill.rglob("*.md"))}
         if self.settings.execution_mode == "local_only" and applicant.cover_letter_skill:
             from .workspace import _inside
 
@@ -1307,6 +1308,8 @@ class Toolbox:
         """One part of a file listed by get_cover_letter_materials. A long file comes in several parts (at most
         the configured number of characters each, cut at line ends): read parts 1 to `parts`."""
         files = self._letter_material_files(self._ready_applicant())
+        if os.name == "nt" and file_id.startswith("skill/"):
+            file_id = file_id.replace("\\", "/")  # accept nested IDs returned by older Windows versions
         if file_id not in files:
             raise InvariantError(f"{file_id!r} is not listed by get_cover_letter_materials")
         parts = _chunks(files[file_id].read_text(encoding="utf-8"), self.settings.apply.cover_letter.read_chars)
