@@ -147,7 +147,10 @@ def main(argv=None) -> int:
     curated = operations.add_parser("curated", help="read the latest imported public new-grad and internship leads")
     curated.add_argument("--source", choices=("new-grad", "internship"))
     curated.add_argument("--limit", type=int, default=250)
-    for command in (run, status, plan, imports, leads, curated_import, curated):
+    tick = operations.add_parser("tick", help="run the latest due public discovery slot")
+    tick.add_argument("--catalog", help="source catalog YAML within the configured data directory")
+    ticks = operations.add_parser("ticks", help="view recent local discovery slots")
+    for command in (run, status, plan, imports, leads, curated_import, curated, tick, ticks):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument("--config")
         selection.add_argument("--workspace")
@@ -184,6 +187,15 @@ def main(argv=None) -> int:
                 )
                 print(json.dumps(report))
                 return 0
+            if args.operation in {"tick", "ticks"}:
+                from .discovery_schedule import read_ticks, run_configured_tick
+
+                if args.operation == "ticks":
+                    print(json.dumps(read_ticks(settings)))
+                    return 0
+                report = run_configured_tick(settings, args.catalog)
+                print(json.dumps(report))
+                return {"partial": 3, "failed": 4}.get(report["status"], 0)
             if args.operation == "run":
                 report = run_configured(settings, args.catalog)
                 print(json.dumps(report))

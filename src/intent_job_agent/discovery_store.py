@@ -73,7 +73,7 @@ SCHEMA = (
 @dataclass(frozen=True)
 class FetchResult:
     jobs: list[Job] = field(default_factory=list)
-    status: Literal["complete", "incomplete", "failed", "paused"] = "complete"
+    status: Literal["complete", "incomplete", "failed", "paused", "deferred"] = "complete"
     error: str | None = None
     retry_at: str | None = None
     detail_errors: dict[str, str] = field(default_factory=dict)

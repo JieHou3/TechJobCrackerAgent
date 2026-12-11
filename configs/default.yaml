@@ -12,6 +12,13 @@ analysis:
   max_causes: 6                   # 第一步最多展示几个候选原因
   max_flipped_shown: 3            # 每个方案最多列出几个被翻转的历史岗位
 discovery:
+  schedule:
+    timezone: America/Los_Angeles
+    start_hour: 8
+    end_hour: 20
+    default_interval_minutes: 120
+    budget_seconds: 1200
+    host_gap_seconds: 2
   timeout_seconds: 20             # 单个招聘板接口的超时
   missing_grace_minutes: 30
   incremental_detail_limit: 10

@@ -247,7 +247,12 @@ def _fetch_response(client, url, method, max_bytes, kwargs):
         return httpx.Response(response.status_code, headers=headers, content=bytes(body), request=response.request)
 
 
+FETCH_PREFLIGHT = ContextVar("discovery_fetch_preflight", default=None)
+
+
 def request(client, url, *, method="GET", max_bytes=None, **kwargs):
+    if preflight := FETCH_PREFLIGHT.get():
+        preflight(urlsplit(url).hostname)
     guard = ACTIVE.get()
     if guard is None:
         return _fetch_response(client, url, method, max_bytes, kwargs)

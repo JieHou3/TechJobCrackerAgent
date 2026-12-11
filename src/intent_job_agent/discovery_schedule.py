@@ -1,0 +1,203 @@
+"""Clock-driven local polling with one latest-slot catch-up and explicit coverage gaps."""
+
+from __future__ import annotations
+
+import json
+import time
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from sqlite3 import Row, connect
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from . import discovery_store as ledger
+from .boards import BoardSpec
+from .config import DiscoverySchedule, Settings
+from .discovery_lock import collection_lock
+from .discovery_service import BudgetExpired, _collect_locked, _configured_sources, _utc_now
+from .network_experience import FETCH_PREFLIGHT
+from .store import Store
+
+SCHEMA = """CREATE TABLE IF NOT EXISTS discovery_ticks (
+    slot TEXT PRIMARY KEY, state TEXT NOT NULL, started_at TEXT NOT NULL,
+    finished_at TEXT, missed_slots INTEGER NOT NULL, report TEXT
+)"""
+NEVER = datetime.min.replace(tzinfo=UTC)
+
+
+def business_slot(now: datetime, policy: DiscoverySchedule) -> datetime | None:
+    local = now.astimezone(ZoneInfo(policy.timezone))
+    minute = local.hour * 60 + local.minute
+    if not policy.start_hour * 60 <= minute <= policy.end_hour * 60:
+        return None
+    return local.replace(minute=(local.minute // 30) * 30, second=0, microsecond=0).astimezone(UTC)
+
+
+def _missed_slots(previous: str | None, slot: datetime, policy: DiscoverySchedule) -> int:
+    if previous is None:
+        return 0
+    tz = ZoneInfo(policy.timezone)
+    before, after = datetime.fromisoformat(previous).astimezone(tz), slot.astimezone(tz)
+    slots_per_day = (policy.end_hour - policy.start_hour) * 2 + 1
+    slot_index_delta = (after.hour - before.hour) * 2 + after.minute // 30 - before.minute // 30
+    return max(0, (after.date() - before.date()).days * slots_per_day + slot_index_delta - 1)
+
+
+def _due_boards(store: Store, sources: list[tuple[BoardSpec, int, bool]], slot: datetime) -> list[BoardSpec]:
+    attempts = {
+        row["scope"]: row
+        for row in store.db.execute(
+            """WITH recent AS (
+                SELECT s.scope,r.started_at,s.report,
+                       row_number() OVER (PARTITION BY s.scope ORDER BY s.run_id DESC) AS rank
+                FROM discovery_source_runs s JOIN discovery_runs r ON r.id=s.run_id
+                WHERE s.status IN ('complete','failed','incomplete','paused') AND s.report IS NOT NULL
+            ) SELECT scope,started_at,report FROM recent WHERE rank=1"""
+        )
+    }
+    due = []
+    for spec, interval, high in sources:
+        key = ledger.scope_key(spec)
+        previous = attempts.get(key)
+        deadline = NEVER
+        if previous is not None:
+            at = datetime.fromisoformat(previous["started_at"])
+            # Time is bucketed at the same half-hour cadence as scheduler invocations.
+            at -= timedelta(minutes=at.minute % 30, seconds=at.second, microseconds=at.microsecond)
+            deadline = at + timedelta(minutes=interval)
+            retry_at = json.loads(previous["report"]).get("retry_at")
+            if retry_at:
+                deadline = max(deadline, datetime.fromisoformat(retry_at))
+        if deadline <= slot:
+            due.append((deadline, not high, key, spec))
+    return [item[-1] for item in sorted(due)]
+
+
+def _begin_tick(store: Store, slot: datetime, now: datetime) -> int | None:
+    key = ledger.stamp(slot)
+    with store.exclusive():
+        store.db.execute(SCHEMA)
+        existing = store.db.execute("SELECT * FROM discovery_ticks WHERE slot=?", (key,)).fetchone()
+        if existing and existing["state"] not in {"running", "interrupted"}:
+            return None
+        store.db.execute(
+            """UPDATE discovery_ticks SET state='interrupted',finished_at=?
+               WHERE state='running' AND slot<>?""",
+            (ledger.stamp(now), key),
+        )
+        last = store.db.execute("SELECT max(slot) FROM discovery_ticks WHERE slot < ?", (key,)).fetchone()[0]
+        missed = _missed_slots(last, slot, store.settings.discovery.schedule)
+        store.db.execute(
+            """INSERT INTO discovery_ticks VALUES (?,'running',?,NULL,?,NULL)
+               ON CONFLICT(slot) DO UPDATE SET state='running',started_at=excluded.started_at,
+               finished_at=NULL,report=NULL""",
+            (key, ledger.stamp(now), missed),
+        )
+        return missed
+
+
+class RequestBudget:
+    def __init__(self, policy: DiscoverySchedule, monotonic, wait):
+        self.policy = policy
+        self.monotonic = monotonic
+        self.wait = wait
+        self.deadline = monotonic() + policy.budget_seconds
+        self.host_times = {}
+
+    def __call__(self, host):
+        now = self.monotonic()
+        remaining_gap = max(0, self.host_times.get(host, now) - now)
+        if now + remaining_gap >= self.deadline:
+            # Raised before the Guard reserves a network attempt.
+            raise BudgetExpired
+        if remaining_gap:
+            self.wait(remaining_gap)
+        self.host_times[host] = now + remaining_gap + self.policy.host_gap_seconds
+
+
+def run_tick(
+    store: Store,
+    sources: list[tuple[BoardSpec, int, bool]],
+    *,
+    http_client: httpx.Client,
+    clock=_utc_now,
+    monotonic=time.monotonic,
+    wait=time.sleep,
+) -> dict:
+    store.settings.require_external("scheduled public job discovery")
+    policy = store.settings.discovery.schedule
+    now = clock()
+    slot = business_slot(now, policy)
+    if slot is None:
+        return {"status": "outside_window"}
+    key = ledger.stamp(slot)
+    with collection_lock(store.path) as acquired:
+        if not acquired:
+            return {"status": "busy", "slot": key}
+        ledger.migrate(store)
+        missed = _begin_tick(store, slot, now)
+        if missed is None:
+            return {"status": "duplicate_slot", "slot": key}
+        boards = _due_boards(store, sources, slot)
+        report = {"slot": key, "missed_slots": missed, "due": len(boards), "deferred": 0, "status": "not_due"}
+        if boards:
+            token = FETCH_PREFLIGHT.set(RequestBudget(policy, monotonic, wait))
+            try:
+                run = _collect_locked(store, boards, clock=clock, http_client=http_client)
+            finally:
+                FETCH_PREFLIGHT.reset(token)
+            report.update(
+                status=run["status"],
+                run_id=run["run_id"],
+                deferred=sum(
+                    board["status"] == "deferred" or board["error"] == "tick_budget" for board in run["sources"]
+                ),
+            )
+        with store.exclusive():
+            store.db.execute(
+                "UPDATE discovery_ticks SET state=?,finished_at=?,report=? WHERE slot=?",
+                (report["status"], ledger.stamp(clock()), json.dumps(report), key),
+            )
+        return report
+
+
+def configured_boards(settings: Settings, catalog_file: str | None) -> list[tuple[BoardSpec, int, bool]]:
+    boards, catalog, _ = _configured_sources(settings, catalog_file, allow_missing_boards=bool(catalog_file))
+    policies = {
+        ledger.scope_key(board): (source.interval_minutes, source.priority == "high")
+        for source in catalog.sources
+        if (board := source.to_board()) is not None
+    }
+    return [
+        (board, *policies.get(ledger.scope_key(board), (settings.discovery.schedule.default_interval_minutes, False)))
+        for board in boards
+    ]
+
+
+def run_configured_tick(settings: Settings, catalog_file: str | None) -> dict:
+    settings.require_external("scheduled public job discovery")
+    if business_slot(_utc_now(), settings.discovery.schedule) is None:
+        return {"status": "outside_window"}
+    sources = configured_boards(settings, catalog_file)
+    store = Store(settings.storage.db_path, settings)
+    with closing(store.db), httpx.Client() as client:
+        return run_tick(store, sources, http_client=client)
+
+
+def read_ticks(settings: Settings) -> list[dict]:
+    settings.validate_storage_boundary()
+    path = Path(settings.storage.db_path).resolve()
+    if not path.exists():
+        return []
+    with closing(connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='discovery_ticks'").fetchone():
+            return []
+        db.row_factory = Row
+        rows = db.execute("SELECT * FROM discovery_ticks ORDER BY slot DESC LIMIT 25")
+        return [
+            {name: row[name] for name in ("slot", "state", "started_at", "finished_at", "missed_slots")}
+            | (json.loads(row["report"]) if row["report"] else {})
+            for row in rows
+        ]

@@ -14,11 +14,16 @@ from . import discovery_store as ledger
 from .boards import BoardSpec, load_boards
 from .config import Discovery, Settings
 from .discovery import DiscoveryError, fetch_board
+from .discovery_lock import collection_lock
 from .domain import InvariantError
 from .importing import inside
 from .network_experience import ACTIVE, PENDING, Guard, Paused, scope
 from .source_catalog import Catalog, load_catalog, merge_boards, plan_queries
 from .store import Store
+
+
+class BudgetExpired(Exception):
+    """A scheduled request has no time remaining in the tick."""
 
 
 def _utc_now() -> datetime:
@@ -63,6 +68,10 @@ def _fetch(
     try:
         result = _read_board(spec, settings, client, guard, detail_checked, count_page)
         return replace(result, pages=pages)
+    except BudgetExpired:
+        if attempt := PENDING.get():
+            guard.finish(attempt, "success")
+        return ledger.FetchResult(status="incomplete" if pages else "deferred", error="tick_budget", pages=pages)
     except Paused:
         return ledger.FetchResult(
             status="incomplete" if pages else "paused", error="paused", retry_at=_cooldown(guard, spec), pages=pages
@@ -165,6 +174,20 @@ def collect_once(
     source_specs: Iterable[BoardSpec],
     *,
     clock: Callable[[], datetime] = _utc_now,
+    http_client: httpx.Client,
+) -> dict:
+    store.settings.require_external("public job discovery")
+    with collection_lock(store.path) as acquired:
+        if not acquired:
+            raise InvariantError("Public job discovery is already running for this database")
+        return _collect_locked(store, source_specs, clock=clock, http_client=http_client)
+
+
+def _collect_locked(
+    store: Store,
+    source_specs: Iterable[BoardSpec],
+    *,
+    clock: Callable[[], datetime],
     http_client: httpx.Client,
 ) -> dict:
     settings = store.settings
