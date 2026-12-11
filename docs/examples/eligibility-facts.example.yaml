@@ -1,0 +1,9 @@
+# Optional confirmed facts for discovery eligibility. Use null when unknown.
+# This file belongs in the local, ignored data directory.
+currently_us_work_authorized: null
+needs_future_sponsorship: null
+us_citizen: null
+us_permanent_resident: null
+has_active_secret_clearance: null
+exclude_mid_and_senior: true
+us_only: true

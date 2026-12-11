@@ -154,7 +154,10 @@ def main(argv=None) -> int:
     schedule.add_argument("action", choices=("preview", "install", "status", "disable"))
     schedule.add_argument("--catalog", help="source catalog YAML within the configured data directory")
     ticks = operations.add_parser("ticks", help="view recent local discovery slots")
-    for command in (run, status, plan, imports, leads, curated_import, curated, tick, ticks, schedule):
+    eligibility = operations.add_parser("eligibility", help="review current job qualifications and quoted evidence")
+    eligibility.add_argument("--facts", help="optional YAML facts within the configured data directory")
+    eligibility.add_argument("--limit", type=int, default=100)
+    for command in (run, status, plan, imports, leads, curated_import, curated, tick, ticks, schedule, eligibility):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument("--config")
         selection.add_argument("--workspace")
@@ -190,6 +193,11 @@ def main(argv=None) -> int:
                     else read_curated(settings, args.source, args.limit)
                 )
                 print(json.dumps(report))
+                return 0
+            if args.operation == "eligibility":
+                from .discovery_eligibility import read_eligibility
+
+                print(json.dumps(read_eligibility(settings, args.facts, args.limit)))
                 return 0
             if args.operation == "schedule":
                 from .discovery_windows_task import manage

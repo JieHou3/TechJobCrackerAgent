@@ -116,6 +116,16 @@ Avature 没有跨公司的搜索入口，可以对 agent 说"帮我找用 Avatur
 - 没有自己的 `employers.yaml`、`sites.yaml` 时使用 ApplyPilot 自带的列表（以加拿大雇主和站点为主）；
   只想搜美国岗位的话，可以写 `employers: {}` 和 `sites: []` 把它们关掉。
 
+### 招聘岗位资格初筛
+
+使用 discovery eligibility 查看岗位当前版本及其资格证据。可以将 [资格事实示例](examples/eligibility-facts.example.yaml) 复制到本地数据目录并仅填写已确认的事实。
+
+~~~powershell
+uv run intent-job-agent discovery eligibility --config PATH --facts eligibility-facts.yaml --limit 100
+~~~
+
+报告附官网链接、岗位原文、规则版本和事实摘要。未知或需要判断的项目保留待核。
+
 ### Windows 定时采集
 
 使用启用了公开招聘板采集的配置。复制已验证的招聘板清单到配置的本地数据目录，或直接使用已有的 boards.yaml。下例的配置路径必须指向允许公开采集的 YAML。
@@ -207,7 +217,17 @@ uv run intent-job-agent discovery schedule disable --config PATH
 
 在宿主里说 `/resume-tailor <岗位编号>`（Codex 是 `$resume-tailor`），或贴一段 JD 加一个英文短名。第一次评价前会跑一次隔离探测，确认评价进程读不到你的 CLAUDE.md、memory 和别的文件；Claude Code 自己注入的账号邮箱是已知例外。Codex 作评价进程目前隔离不了，`host: auto` 只会用 Claude。
 
-#### Windows 定时采集
+#### 招聘岗位资格初筛
+
+使用 discovery eligibility 查看岗位当前版本及其资格证据。可以将 [资格事实示例](examples/eligibility-facts.example.yaml) 复制到本地数据目录并仅填写已确认的事实。
+
+~~~powershell
+uv run intent-job-agent discovery eligibility --config PATH --facts eligibility-facts.yaml --limit 100
+~~~
+
+报告附官网链接、岗位原文、规则版本和事实摘要。未知或需要判断的项目保留待核。
+
+### Windows 定时采集
 
 使用启用了公开招聘板采集的配置。复制已验证的招聘板清单到配置的本地数据目录，或直接使用已有的 boards.yaml。下例的配置路径必须指向允许公开采集的 YAML。
 
