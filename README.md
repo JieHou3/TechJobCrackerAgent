@@ -1,6 +1,10 @@
-# 岗位挖掘 Agent
+# TechJobCrackerAgent
 
 在 Codex 或 Claude Code 里找岗位，用你的反馈调整下一轮推荐。
+
+TechJobCrackerAgent 由 JieHou3 独立维护，源自 [WItaZhang/codex-job-agent](https://github.com/WItaZhang/codex-job-agent)。自 2026-12-10 起，本项目加入 Codex 的 Greenhouse 申请题复核、Windows 兼容改进，以及本地持续发现和内推分流的设计。项目保留上游提交历史，按 AGPL-3.0-only 发布。[来源与致谢](NOTICE.md) · [许可证](LICENSE)
+
+[Phase 1 发现方案](specs/phase1-discovery.md) · [内推与早投方案](specs/referral-routing.plan.md)
 
 项目将求职偏好保存为明确的筛选规则：想做什么、去哪里、哪些条件可以商量。每天给你一组岗位，你说想投、不想投，或哪里读错了；助手据此提出修改，记录每次选择的依据。合适的岗位可以导出为投递清单，也可以交给助手准备材料和填写申请。
 
@@ -10,7 +14,7 @@
 
 按一个岗位定制简历和求职信，可在 Codex 调用 `$resume-tailor`，在 Claude Code 调用 `/resume-tailor`。[配置和使用示例](docs/usage.md#按-jd-定制简历可选)
 
-## 用 Codex 准备 Greenhouse 申请（fork）
+## 用 Codex 准备 Greenhouse 申请
 
 在 Codex 中说「准备这个 Greenhouse 岗位的申请问题」，附上本地岗位编号。助手读取公开表单，给出原始链接、必填题、选项及需本人核对的事项。再次打开会读缓存，要求刷新时检查新版本。你可以将某题标为需复核、可手动填写或跳过选填题，历史记录按岗位和表单版本保存。[规格与验收场景](specs/application-review.md)
 
@@ -35,8 +39,8 @@
 需要 Git、[uv](https://docs.astral.sh/uv/getting-started/installation/)，以及可正常使用的 Codex 或 Claude Code。项目使用 Python 3.13+，uv 可以管理 Python 和依赖。
 
 ```sh
-git clone https://github.com/WItaZhang/codex-job-agent.git
-cd codex-job-agent
+git clone https://github.com/JieHou3/TechJobCrackerAgent.git
+cd TechJobCrackerAgent
 uv sync --locked
 uv run playwright install chromium
 ```

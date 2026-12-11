@@ -21,7 +21,7 @@
 
 ## 切片顺序与交付
 
-每切片独立分支/worktree，先合成样例与失败测试，再实现。共享 spec 或 Store 变更按顺序集成。一个切片通过验证后立即 commit 并 push 归档，后继分支以已验证前置提交为基线。合入 fork 默认分支遵守正常审阅流程。
+每切片独立分支/worktree，先合成样例与失败测试，再实现。共享 spec 或 Store 变更按顺序集成。一个切片通过验证后立即 commit 并 push 归档，后继分支以已验证前置提交为基线。合入 TechJobCrackerAgent 默认分支遵守正常审阅流程，采用保留切片原提交的合并。
 
 | 切片 | 可实际使用的交付 | 主要文件责任 | 必须通过的验收 |
 | --- | --- | --- | --- |
@@ -95,10 +95,10 @@ scheduler 把新版本送入 analysis_queue。fetch-jobs 在线消费同一队�
 
 每个完成切片保存简洁证据文件，包含日期、分支、提交、改动、测试命令/结果、当前限制和下一切片。代码、规格、决定和合成测试一起提交，commit message 使用英文。
 
-由持有主目录协调锁的会话执行显式 `git push fork <branch>:<branch>` 并验证远端 SHA。推送失败保存待推送 SHA 和原因，正常网络恢复后重试。每个小功能及时备份，跨日未完成工作可用真实进展的 WIP commit 归档并明确状态。
+由持有主目录协调锁的会话执行显式 `git push project <branch>:<branch>`（独立克隆使用指向 TechJobCrackerAgent 的 `origin`） 并验证远端 SHA。推送失败保存待推送 SHA 和原因，正常网络恢复后重试。每个小功能及时备份，跨日未完成工作可用真实进展的 WIP commit 归档并明确状态。
 
-GitHub 贡献图对 fork、作者邮箱和默认分支有独立计入规则。功能分支 push 可核验为仓库活动及备份；贡献图计入取决于 GitHub 规则。若需要独立项目的默认分支贡献，另行采用独立仓库并保留上游许可和来源信息。不会为活动记录制造空提交或修改历史日期。[GitHub 官方说明](https://docs.github.com/en/account-and-profile/how-tos/contribution-settings/troubleshooting-missing-contributions)
+GitHub 贡献图对 fork、作者邮箱和默认分支有独立计入规则。功能分支 push 可核验为仓库活动及备份；贡献图计入取决于 GitHub 规则。TechJobCrackerAgent 已作为独立仓库维护，验证后的提交进入其默认分支以满足对应贡献条件。不会为活动记录制造空提交或修改历史日期。[GitHub 官方说明](https://docs.github.com/en/account-and-profile/how-tos/contribution-settings/troubleshooting-missing-contributions)
 
 ## 给 Sol 的起始任务
 
-当前交接先实施 P1.1。设计保存在 fork 的 `codex/phase1-discovery-design` 分支，设计检查见 [P1.0 交付记录](phase1-discovery.review.md)。基于包含本设计提交的 fork 分支创建新 worktree，核查开发锁和现有修改，读取规格及 T01–T13/T25/T31。先做 synthetic fixture 与数据库迁移失败/重放测试，复用 discovery.py，增加可独立运行的采集服务与 CLI。通过后做授权范围内少量官方板读取，保存证据、英文提交、立即推送 fork，更新全量路线图。下一切片从前一切片已验证提交继续。
+当前交接先实施 P1.1。设计已纳入 TechJobCrackerAgent 的 `main`，原 fork 的设计分支保留为归档，设计检查见 [P1.0 交付记录](phase1-discovery.review.md)。从 TechJobCrackerAgent 最新 `main` 创建新 worktree，核查开发锁和现有修改，读取规格及 T01–T13/T25/T31。先做 synthetic fixture 与数据库迁移失败/重放测试，复用 discovery.py，增加可独立运行的采集服务与 CLI。通过后做授权范围内少量官方板读取，保存证据、英文提交、立即推送 TechJobCrackerAgent，更新全量路线图。下一切片从前一切片已验证提交继续。

@@ -668,3 +668,7 @@ require 和 exclude 的判断不变。label 本身不变，之后的回放和一
 ## Fork 决定 P1-D1 / P1-D6（2026-12-10）· Phase 1 与逐切片归档
 
 用户要求先交付 Phase 1 的具体实现和测试方案，随后由 Sol 编写代码，强调广覆盖，并要求每次小功能及时推送 GitHub。采用 [Phase 1 规格](specs/phase1-discovery.md)、[切片计划](specs/phase1-discovery.plan.md)和[模块决定](specs/phase1-discovery.decisions.md)。本 fork 的公开来源、增量采集、资格证据与本地定时准备进入当前路线；设计与运行实现状态分别记录。主目录持锁协调者在每个已验证 commit 后推送 fork 功能分支并验证 SHA，合并仍按正常审阅流程。GitHub 的 fork 贡献图规则独立说明。
+
+## 独立仓库与内推分流（2026-12-10）
+
+用户授权将已归档的开发历史迁至 TechJobCrackerAgent。独立仓库承担日常开发与默认分支合并，原 fork 保留上游协作与归档用途。迁移保留许可证、历史及来源说明。用户同时要求对重视内推的公司优先查联系人，普通岗位发布不超过 5 小时优先投递。设计与证据边界见[内推分流计划](specs/referral-routing.plan.md)。

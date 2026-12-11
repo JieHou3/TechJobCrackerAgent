@@ -1,9 +1,11 @@
 # Project origin and acknowledgements
 
-This project is a job-discovery agent focused on maintaining the user's job-search intent from daily
-feedback. It is developed and maintained by WItaZhang in the
-[codex-job-agent](https://github.com/WItaZhang/codex-job-agent) repository, on a branch with its own
-history.
+TechJobCrackerAgent is an independently maintained derivative of WItaZhang's
+[codex-job-agent](https://github.com/WItaZhang/codex-job-agent), a job-discovery agent focused on
+maintaining the user's job-search intent from daily feedback. JieHou3's modifications starting
+2026-12-10 include Codex application review for Greenhouse, Windows compatibility work, and
+designs for local discovery and referral routing. The original Git history identifies the
+authors and dates of upstream work.
 
 Parts of `src/intent_job_agent/discovery.py` (public Greenhouse, Lever and Ashby board fetching and
 parsing) are adapted from `src/applypilot_agent/discovery.py` on that repository's `main` branch
