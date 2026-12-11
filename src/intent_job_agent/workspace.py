@@ -157,7 +157,24 @@ def main(argv=None) -> int:
     eligibility = operations.add_parser("eligibility", help="review current job qualifications and quoted evidence")
     eligibility.add_argument("--facts", help="optional YAML facts within the configured data directory")
     eligibility.add_argument("--limit", type=int, default=100)
-    for command in (run, status, plan, imports, leads, curated_import, curated, tick, ticks, schedule, eligibility):
+    coverage = operations.add_parser("coverage", help="render daily discovery coverage without network access")
+    coverage.add_argument("--catalog")
+    coverage.add_argument("--day", help="date in the configured timezone (YYYY-MM-DD)")
+    coverage.add_argument("--format", choices=("json", "html"), default="json")
+    for command in (
+        run,
+        status,
+        plan,
+        imports,
+        leads,
+        curated_import,
+        curated,
+        tick,
+        ticks,
+        schedule,
+        eligibility,
+        coverage,
+    ):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument("--config")
         selection.add_argument("--workspace")
@@ -193,6 +210,18 @@ def main(argv=None) -> int:
                     else read_curated(settings, args.source, args.limit)
                 )
                 print(json.dumps(report))
+                return 0
+            if args.operation == "coverage":
+                from datetime import date
+
+                from .discovery_coverage import html_report, read_coverage
+
+                try:
+                    day = date.fromisoformat(args.day) if args.day else None
+                except ValueError as error:
+                    raise InvariantError("Coverage day must be an ISO date") from error
+                report = read_coverage(settings, args.catalog, day)
+                print(html_report(report) if args.format == "html" else json.dumps(report))
                 return 0
             if args.operation == "eligibility":
                 from .discovery_eligibility import read_eligibility
