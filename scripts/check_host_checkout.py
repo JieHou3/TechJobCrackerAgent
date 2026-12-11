@@ -27,7 +27,7 @@ async def handshake(command, args, cwd, env, initialize):
         async with ClientSession(read, write) as session:
             greeting = await session.initialize()
             names = sorted(t.name for t in (await session.list_tools()).tools)
-            assert len(names) == 70
+            assert len(names) == 71
             assert {"prepare_application_review", "get_application_review", "revise_application_review"} <= set(names)
             assert {"get_tailor_setup", "start_tailor_run", "adopt_tailored_resume"} <= set(names)
             assert {"discover_jobs", "select_today", "build_apply_list", "start_applying"} <= set(names)

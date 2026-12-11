@@ -121,6 +121,7 @@ LOCAL_READ_TOOLS = frozenset(
         "get_tagging_rules",
         "get_fetch_status",
         "get_discovery_setup",
+        "get_discovery_coverage",
         "list_open_analyses",
         "get_analysis",
         "get_apply_setup",
@@ -549,6 +550,38 @@ class Toolbox:
             "tagged_open": len(tagged_open),
             "selected": bool(self.store.selection(day)),
             "labelled": sum(1 for label in self.store.labels() if label.day == day),
+        }
+
+    @_tool("read")
+    def get_discovery_coverage(
+        self, day: str | None = None, catalog_file: str | None = None, limit: int | None = None
+    ) -> dict:
+        """Read offline discovery evidence. Omit limit for a summary with up to ten sources needing attention."""
+        from .discovery_coverage import read_coverage
+
+        if limit is not None and not 0 <= limit <= 100:
+            raise InvariantError("Coverage source limit must be between 0 and 100")
+        try:
+            selected = date.fromisoformat(day) if day else None
+        except ValueError as error:
+            raise InvariantError("Coverage day must be an ISO date") from error
+        local_data = Path(self.settings.storage.data_dir)
+        if catalog_file is None and (local_data / "discovery-catalog.yaml").is_file():
+            catalog_file = "discovery-catalog.yaml"
+        report = read_coverage(self.settings, catalog_file, selected)
+        candidates = report["sources"]
+        if limit is None:
+            candidates = [
+                source
+                for source in candidates
+                if source["outcome"] not in {"not_run", "not_configured", "complete"}
+                or source["verification"] == "blocked"
+            ]
+            limit = 10
+        return report | {
+            "data_directory": str(local_data),
+            "sources": candidates[:limit],
+            "sources_truncated": max(0, len(candidates) - limit),
         }
 
     @_tool("read")
