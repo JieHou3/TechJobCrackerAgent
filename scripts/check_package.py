@@ -101,7 +101,7 @@ async def handshake(profile):
             names = {t.name for t in (await session.list_tools()).tools}
             assert 'discover_jobs' in names
             if profile == 'full':
-                assert len(names) == 70
+                assert len(names) == 71
                 assert {"prepare_application_review", "get_application_review", "revise_application_review"} <= set(names)
                 assert {"get_tailor_setup", "start_tailor_run", "adopt_tailored_resume"} <= set(names)
             # Refusal path only: no website is visited, also for scheduled profile.

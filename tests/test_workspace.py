@@ -158,7 +158,7 @@ def test_all_registered_nonlocal_tools_reject_direct_calls(tmp_path):
     # Application review adds a local snapshot read, an interactive fetch and an explicit review write.
     assert "get_application_review" in LOCAL_READ_TOOLS
     assert not {"prepare_application_review", "revise_application_review"} & LOCAL_READ_TOOLS
-    assert len(TOOL_TIERS) == 70
+    assert len(TOOL_TIERS) == 71
     assert LOCAL_READ_TOOLS <= TOOL_TIERS.keys()
     for name in TOOL_TIERS.keys() - LOCAL_READ_TOOLS:
         # Guard must run before even interpreting arguments/looking up personal input.
