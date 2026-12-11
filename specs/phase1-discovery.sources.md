@@ -9,7 +9,8 @@
 | Ashby | 公开接口按 board name 返回当前发布岗位，publishedAt 是最近发布时间，isListed 表明是否公开列出 | 已有解析器。保留发布时间语义及重新发布历史，处理 secondaryLocations。[官方文档](https://developers.ashbyhq.com/docs/public-job-posting-api) |
 | Avature | 项目有列表与详情适配器 | 按实际公司验证分页总数、详情补读与关闭语义，通用域名不等于所有站点已支持。参考仓库 avature.py |
 | Workday | 项目 vendor 已有招聘站列表/详情访问及适配层地点修正 | 按公司官网确认 tenant/site，记录全分页、详情失败及 endpoint 漂移。每站实际契约为准，避免宣称存在统一无限制公共 API |
-| JobSpy 聚合站 | 当前项目文档列出多站搜索，注明结果上限与错误/warnings，Google Jobs 当前不可用 | 验证锁定版本的能力与实际 attrs。Indeed / LinkedIn / Glassdoor / ZipRecruiter 各自试运行，失败与忽略参数必须保留；google 不纳入初始成功覆盖。[项目文档](https://github.com/speedyapply/JobSpy) |
+| JobSpy 聚合站 | 当前项目文档列出多站搜索，注明结果上限与错误/warnings，Google Jobs 当前不可用 | 验证锁定版本的能力与实际 attrs。对允许自动接入的来源逐个验证，保留失败与忽略参数。LinkedIn 采用下列独立入口，google 不纳入初始成功覆盖。[项目文档](https://github.com/speedyapply/JobSpy) |
+| LinkedIn Jobs | 站内支持职位搜索、过去 24 小时过滤，以及每日或每周的原生提醒 | P1.2 交付全国关键词清单、本人打开的搜索入口与导入。可选接收用户授权的提醒邮件，使用官网核验和去重。LinkedIn 限制自动抓取与第三方网站自动化，JobSpy 能力与平台授权分别验证。[筛选](https://www.linkedin.com/help/linkedin/answer/a507441/filter-and-sort-job-search-results?lang=en) / [提醒](https://www.linkedin.com/help/linkedin/answer/a508396) / [自动化规则](https://www.linkedin.com/help/linkedin/answer/a1341543) |
 | SmartRecruiters | Posting API 文档有公司岗位列表/详情，当前概览还包含鉴权要求 | 先确认目标公司的公开入口与身份需求，成功后实现可测适配，避免假定所有端点匿名可用。[概览](https://developers.smartrecruiters.com/docs/posting-api) / [端点](https://developers.smartrecruiters.com/docs/endpoints) |
 | 自建站 / iCIMS / SuccessFactors / Oracle | 尚无本轮通用适配验证 | 优先解析官方 sitemap、公开列表和 JobPosting JSON-LD；按公司接入。Google 文档的 datePosted 表示原始发布日期；Indexing API 面向发布者提交更新，无法提供候选人全网职位查询。[结构化数据](https://developers.google.com/search/docs/appearance/structured-data/job-posting) / [Indexing API](https://developers.google.com/search/apis/indexing-api/v3/using-api) |
 | Brave 搜索 API | 有结构化 web search、国家与 freshness 参数，需要 API key | 可选跨公司发现入口，缓存查询并核验官方职位。搜索 freshness 表示搜索索引过滤语义，不能作为雇主发布日期。[官方文档](https://api-dashboard.search.brave.com/documentation/services/web-search) |

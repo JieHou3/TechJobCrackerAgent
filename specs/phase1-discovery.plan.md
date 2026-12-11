@@ -27,7 +27,7 @@
 | --- | --- | --- | --- |
 | P1.0 | 实现规格、来源策略、测试矩阵、Sol 交接 | 本组文档、根规格与开发约定 | 文档引用、需求映射、隐私检查、GitHub 备份 |
 | P1.1 | 单次完整招聘板采集、持久增量和 JSON 清单 | 新 discovery_service.py / discovery_store.py，Store 迁移，CLI，最小 registry | T01–T13、T25、T31；离线完整闭环，再验证少量公开板 |
-| P1.2 | 真实来源注册表与跨站补充发现 | source_catalog.py、适配层、公开清单/示例 | T14–T20、T27、T30；首批 40 家、四方向/实习均有覆盖 |
+| P1.2 | 真实来源注册表与跨站补充发现 | source_catalog.py、适配层、公开清单/示例 | T14–T20、T27、T30、T41–T44；首批 40 家、四方向/实习均有覆盖 |
 | P1.3 | Windows 半小时采集与故障暂停 | discovery_schedule.py、受约束安装脚本、网络适配边界 | T21–T26、T32；睡眠恢复、窗口和并发实测，开始累计 7 天运行证据 |
 | P1.4 | 资格依据、模型分析队列与旧入口兼容 | eligibility.py、既有 pretag/标签入口、tools.py、fetch-jobs | T28–T35；未知不误杀、0-token 无变化、标签与版本一致 |
 | P1.5 | 覆盖报告、discovery-status skill、规模化漏岗核验 | coverage.py、只读 MCP、skill、本地 HTML | T36–T40；扩展公司清单、独立召回审计、7 天记录和最终交接 |
@@ -63,6 +63,7 @@ def discovery_status(store, *, since=None) -> DiscoveryStatus:
 4. 加入公开 NG / intern 清单解析和可选搜索 API，进行官网链接解析和新公司发现。
 5. 根据漏岗样本选择至少一种额外重要 ATS/自建站适配。每个新增 provider 必须有 fixture 与一站实际契约验证。
 6. 把 source inventory 的 candidate/verified/unsupported/blocked 分别显示。未成功接入的大企业进入缺口清单，按覆盖价值继续解决。
+7. 交付 LinkedIn Jobs 人工搜索清单及链接导入，并将线上提醒接入作为可选配置。先用合成链接与提醒验证去重、脱敏、时间语义和覆盖统计。任一其他来源的试运转不得启动未获平台授权的 LinkedIn 网站采集。真实站内验证由本人用原生筛选抽查四个方向，同时核查宽标题和实习路径。
 
 JobSpy 多查询与 Workday configure 使用全局变量，第一版放在互斥进程/串行来源执行中，直到适配器有经过测试的独立状态。对官方板可使用受限并发。禁止为提升吞吐并发改写全局 vendor 配置。
 
