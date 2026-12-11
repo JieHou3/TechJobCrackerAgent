@@ -200,9 +200,10 @@ def _collect_locked(
     run = ledger.begin_run(store, sources, clock())
     if sources:
         guard = Guard.local(data_dir, clock=lambda: clock().timestamp())
+        identity_cache = ledger.IdentityCache(store)
         for spec in sources:
             result = _fetch(spec, settings.discovery, http_client, guard, ledger.detail_schedule(store.db, spec))
-            ledger.ingest_result(store, run, spec, result, clock())
+            ledger.ingest_result(store, run, spec, result, clock(), identity_cache=identity_cache)
     ledger.finish_run(store, run, clock())
     return ledger.discovery_status(store.db, run)
 
