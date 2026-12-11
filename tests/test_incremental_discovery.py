@@ -236,3 +236,26 @@ def test_ingestion_rollback_and_replay(feed, monkeypatch):
     ledger.finish_run(feed.store, run, feed.now)
     assert kinds(ledger.discovery_status(feed.store.db)) == ["baseline"]
     assert feed.count("job_versions") == feed.count("discovery_events") == feed.count("analysis_queue") == 1
+
+
+def test_one_sweep_sees_legacy_writes_from_another_connection(feed):
+    legacy_url = "https://careers.example/jobs/900"
+    clock = feed.now
+    calls = []
+
+    def synthesize(request):
+        board = request.url.path.split("/")[-2]
+        if board == "synthetic-second":
+            other = Store(feed.store.path, feed.store.settings)
+            with closing(other.db):
+                other.add_job(Job(id="legacy-concurrent", title="ML Engineer", url=legacy_url, tags=[]))
+        calls.append(board)
+        jobs = [posting(900, url=legacy_url)] if board == "synthetic-second" else [posting(1)]
+        return httpx.Response(200, json={"jobs": jobs, "meta": {"total": len(jobs)}})
+
+    with httpx.Client(transport=httpx.MockTransport(synthesize)) as client:
+        assert collect_once(feed.store, [BOARD, SECOND], clock=lambda: clock, http_client=client)["status"] == "success"
+    assert calls == ["synthetic", "synthetic-second"]
+    assert feed.store.db.execute("SELECT job_id FROM job_observations WHERE url=?", (legacy_url,)).fetchone()[0] == (
+        "legacy-concurrent"
+    )

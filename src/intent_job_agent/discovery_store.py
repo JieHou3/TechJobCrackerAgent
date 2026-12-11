@@ -206,6 +206,8 @@ class Identity:
         self.urls: dict[str, set[str]] = defaultdict(set)
         self.reqs: dict[tuple[str, str], set[str]] = defaultdict(set)
         self.titles: dict[tuple[str, str], set[str]] = defaultdict(set)
+        self.temporary_titles: list[tuple[tuple[str, str], str]] = []
+        self.rebuild_after_source = False
         self.jobs = {job.id: job for job in store.jobs()}
         for job in self.jobs.values():
             self.add(job, job.id)
@@ -231,7 +233,12 @@ class Identity:
         if (req := job.attributes.get("requisition_id")) and job.company:
             self.reqs[_text(job.company).casefold(), req].add(job_id)
         if job.company:
-            self.titles[_text(job.company).casefold(), _text(job.title).casefold()].add(job_id)
+            key = (_text(job.company).casefold(), _text(job.title).casefold())
+            canonical = self.jobs[job_id]
+            canonical_key = (_text(canonical.company).casefold(), _text(canonical.title).casefold())
+            if key != canonical_key and job_id not in self.titles[key]:
+                self.temporary_titles.append((key, job_id))
+            self.titles[key].add(job_id)
 
     def resolve(self, job: Job) -> tuple[str, list[str]]:
         if job.id in self.jobs:
@@ -252,6 +259,35 @@ class Identity:
                     job_id for job_id in strong if self.jobs[job_id].attributes.get("requisition_id") in {None, req}
                 }
         return job.id, sorted(strong)[:5]
+
+
+class IdentityCache:
+    """Reuse one sweep's matching state while preserving transaction visibility."""
+
+    def __init__(self, store: Store):
+        self.store = store
+        self.identity: Identity | None = None
+        self.generation: tuple[int, int] | None = None
+
+    def _generation(self) -> tuple[int, int]:
+        db = self.store.db
+        return db.execute("PRAGMA data_version").fetchone()[0], db.total_changes
+
+    def current(self) -> Identity:
+        if self.identity is None or self.generation != self._generation():
+            self.identity = Identity(self.store)
+        return self.identity
+
+    def completed_source(self) -> None:
+        if self.identity is None:
+            return
+        if self.identity.rebuild_after_source:
+            self.identity = None
+            return
+        for key, job_id in self.identity.temporary_titles:
+            self.identity.titles[key].discard(job_id)
+        self.identity.temporary_titles.clear()
+        self.generation = self._generation()
 
 
 def observed_open(db: sqlite3.Connection, job_id: str) -> bool | None:
@@ -316,6 +352,7 @@ def _observe(
     baseline: bool,
     detail_error: str | None,
     deferred: bool,
+    source_company: str,
 ) -> None:
     db = store.db
     previous = db.execute("SELECT * FROM job_observations WHERE scope=? AND post_id=?", (key, job.id)).fetchone()
@@ -330,6 +367,9 @@ def _observe(
     if new:
         identity.jobs[job_id] = job
         store.add_job(job)
+    req = job.attributes.get("requisition_id")
+    if (previous and previous["requisition"] != req) or (req and _text(source_company) != _text(job.company)):
+        identity.rebuild_after_source = True
     identity.add(job, job_id)
     db.executemany(
         "INSERT OR IGNORE INTO discovery_job_links VALUES (?,?,?,?)",
@@ -434,7 +474,15 @@ def _notice_absences(db: sqlite3.Connection, run_id: int, key: str, at: str, gra
         record_event(db, run_id, key, row, kind)
 
 
-def ingest_result(store: Store, run_id: int, spec: BoardSpec, result: FetchResult, now: datetime) -> dict:
+def ingest_result(
+    store: Store,
+    run_id: int,
+    spec: BoardSpec,
+    result: FetchResult,
+    now: datetime,
+    *,
+    identity_cache: IdentityCache | None = None,
+) -> dict:
     db, key, at = store.db, scope_key(spec), stamp(now)
     with store.exclusive():
         entry = db.execute(
@@ -466,7 +514,7 @@ def ingest_result(store: Store, run_id: int, spec: BoardSpec, result: FetchResul
             if (source["last_complete_run"] or 0) >= run_id:
                 report["status"] = "superseded"
             else:
-                identity = Identity(store)
+                identity = identity_cache.current() if identity_cache else Identity(store)
                 for job in result.jobs:
                     _observe(
                         store,
@@ -478,6 +526,7 @@ def ingest_result(store: Store, run_id: int, spec: BoardSpec, result: FetchResul
                         source["last_complete_run"] is None,
                         result.detail_errors.get(job.id),
                         job.id in result.detail_deferred,
+                        source["company"] or source["board"],
                     )
                 _notice_absences(db, run_id, key, at, store.settings.discovery.missing_grace_minutes)
                 db.execute(
@@ -493,6 +542,8 @@ def ingest_result(store: Store, run_id: int, spec: BoardSpec, result: FetchResul
             "UPDATE discovery_source_runs SET status=?,report=? WHERE run_id=? AND scope=?",
             (report["status"], json.dumps(report), run_id, key),
         )
+        if identity_cache and report["status"] == "complete":
+            identity_cache.completed_source()
         return report
 
 
