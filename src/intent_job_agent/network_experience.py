@@ -17,8 +17,9 @@ import httpx
 import yaml
 
 from .domain import InvariantError
+from .resources import default_config
 
-POLICY = Path(__file__).resolve().parents[2] / "configs/network-experience.yaml"
+POLICY = default_config().with_name("network-experience.yaml")
 PENDING = ContextVar("network_pending", default=None)
 ACTIVE = ContextVar("network_guard", default=None)
 RESULTS = {"success", "transient", "rate_limit", "captcha", "login", "account_locked", "unknown", "interrupted"}
@@ -83,9 +84,9 @@ class Guard:
         self.prune()
 
     @classmethod
-    def local(cls, data_dir):
+    def local(cls, data_dir, *, clock=time.time):
         policy = yaml.safe_load(POLICY.read_text())
-        return cls(Path(data_dir) / policy["file"])
+        return cls(Path(data_dir) / policy["file"], clock=clock)
 
     @contextmanager
     def db(self):

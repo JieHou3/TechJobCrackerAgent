@@ -260,6 +260,6 @@ uv run python -m pytest -q
 
 上述源码流程使用显式 `--config configs/default.yaml`。保留的 `intent-job-agent init --workspace /absolute/path` 会创建 **local-only** 工作区：可检查本地状态，但服务端拒绝抓取、模型外发、浏览器、邮件、投递和业务写入。它不是新用户必须做的初始化步骤，也不能通过改 review_first 解锁。不要让显式 legacy 配置指向这种标记工作区。
 
-CI 的 wheel/sdist 测试不是面向用户的安装器或下载发行。开发者可运行 `uv run python scripts/check_package.py` 核对包资源和离线协议；资源唯一源仍是 configs/default.yaml 与 .claude/skills/cover-letter。修改资源后用 `uv run`/`uv sync` 刷新并重启常驻进程，不使用源码父目录回落。详见[工作区契约](../specs/public-release.md)。
+CI 的 wheel/sdist 测试不是面向用户的安装器或下载发行。开发者可运行 `uv run python scripts/check_package.py` 核对包资源和离线协议；资源唯一源仍是 configs/default.yaml、configs/network-experience.yaml 与 .claude/skills/cover-letter。修改资源后用 `uv run`/`uv sync` 刷新并重启常驻进程，不使用源码父目录回落。详见[工作区契约](../specs/public-release.md)。
 
 在专用、干净且没有 data/local 的临时 clone 中，可运行 `uv run python scripts/check_host_checkout.py` 验证两份宿主命令与合成初始化；该命令会创建合成 data/local，不应在个人日常库运行。这只验证协议，不会启动模型或访问业务网站。

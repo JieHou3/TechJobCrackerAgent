@@ -44,6 +44,9 @@ class Discovery(_Section):
     proxy_env: str
     show_browser_window: bool = False  # smartextract's second read of a thin page; True: a visible window
     avature: AvatureDiscovery
+    missing_grace_minutes: int = Field(default=30, ge=30)
+    incremental_detail_limit: int = Field(default=10, ge=0, le=100)
+    incremental_lever_max_pages: int = Field(default=50, ge=1, le=100)
 
 
 class Tagging(_Section):

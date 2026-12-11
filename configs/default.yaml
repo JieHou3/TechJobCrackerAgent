@@ -13,6 +13,9 @@ analysis:
   max_flipped_shown: 3            # 每个方案最多列出几个被翻转的历史岗位
 discovery:
   timeout_seconds: 20             # 单个招聘板接口的超时
+  missing_grace_minutes: 30
+  incremental_detail_limit: 10
+  incremental_lever_max_pages: 50
   boards_file: boards.yaml        # 关注的公司列表，位于 storage.data_dir 下
   untagged_batch: 20              # 每次最多列出多少个待打标签的岗位（有完整原文的在前，再按最新）
   full_text_chars: 200            # 描述达到这个长度才算"完整原文"（沿用 ApplyPilot 的阈值）

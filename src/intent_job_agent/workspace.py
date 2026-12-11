@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -120,7 +121,7 @@ def resolve_settings(*, config: str | None = None, workspace: str | None = None)
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Internal prerelease: workspace initialization and your own Chrome")
+    parser = argparse.ArgumentParser(description="TechJobCrackerAgent workspace and job discovery")
     sub = parser.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init")
     init.add_argument("--workspace")
@@ -128,6 +129,15 @@ def main(argv=None) -> int:
     paths = chrome.add_mutually_exclusive_group()
     paths.add_argument("--config")
     paths.add_argument("--workspace")
+    discovery = sub.add_parser("discovery", help="collect public job boards or read persisted results")
+    operations = discovery.add_subparsers(dest="operation", required=True)
+    run = operations.add_parser("run", help="perform one collection pass")
+    status = operations.add_parser("status", help="read the latest or specified run without network access")
+    for command in (run, status):
+        selection = command.add_mutually_exclusive_group()
+        selection.add_argument("--config")
+        selection.add_argument("--workspace")
+    status.add_argument("--run-id", type=int)
     args = parser.parse_args(argv)
     try:
         if args.command == "chrome":
@@ -136,8 +146,18 @@ def main(argv=None) -> int:
             binding = browser_session.open_instance(resolve_settings(config=args.config, workspace=args.workspace))
             print(f"Chrome: {binding.profile}")
             return 0
+        if args.command == "discovery":
+            from .discovery_service import read_status, run_configured
+
+            settings = resolve_settings(config=args.config, workspace=args.workspace)
+            if args.operation == "run":
+                report = run_configured(settings)
+                print(json.dumps(report))
+                return {"partial": 3, "failed": 4}.get(report["status"], 0)
+            print(json.dumps(read_status(settings, args.run_id)))
+            return 0
         root = initialize(args.workspace)
-    except (InvariantError, OSError) as error:
+    except (InvariantError, OSError, sqlite3.Error, ValidationError, yaml.YAMLError) as error:
         print(str(error), file=sys.stderr)
         return 2
     print(

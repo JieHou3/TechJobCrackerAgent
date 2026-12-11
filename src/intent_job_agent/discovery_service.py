@@ -1,0 +1,191 @@
+"""One local, model-free pass over configured public ATS boards."""
+
+from collections.abc import Callable, Iterable
+from contextlib import closing
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from sqlite3 import Row, connect
+
+import httpx
+
+from . import avature
+from . import discovery_store as ledger
+from .boards import BoardSpec, load_boards
+from .config import Discovery, Settings
+from .discovery import DiscoveryError, fetch_board
+from .domain import InvariantError
+from .importing import inside
+from .network_experience import ACTIVE, PENDING, Guard, Paused, scope
+from .store import Store
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _root_url(spec: BoardSpec) -> str:
+    return {
+        "greenhouse": f"https://boards-api.greenhouse.io/v1/boards/{spec.board}/jobs",
+        "lever": f"https://api.lever.co/v0/postings/{spec.board}",
+        "ashby": f"https://api.ashbyhq.com/posting-api/job-board/{spec.board}",
+        "avature": spec.board,
+    }[spec.provider]
+
+
+def _cooldown(guard: Guard, spec: BoardSpec) -> str | None:
+    site = scope(_root_url(spec))[0]
+    with guard.db() as db:
+        row = db.execute("SELECT until FROM sites WHERE site=?", (site,)).fetchone()
+    if row and row["until"] > guard.clock():
+        return ledger.stamp(datetime.fromtimestamp(row["until"], UTC))
+    return None
+
+
+def _fetch(
+    spec: BoardSpec,
+    settings: Discovery,
+    client: httpx.Client,
+    guard: Guard,
+    detail_checked: dict[str, int],
+) -> ledger.FetchResult:
+    pages = 0
+
+    def count_page() -> None:
+        nonlocal pages
+        pages += 1
+
+    token = ACTIVE.set(guard)
+    pending = PENDING.set(None)
+    try:
+        result = _read_board(spec, settings, client, guard, detail_checked, count_page)
+        return replace(result, pages=pages)
+    except Paused:
+        return ledger.FetchResult(
+            status="incomplete" if pages else "paused", error="paused", retry_at=_cooldown(guard, spec), pages=pages
+        )
+    except DiscoveryError as error:
+        reason = error.__cause__
+        state = "incomplete" if pages else "failed"
+        if isinstance(reason, httpx.HTTPStatusError):
+            code = reason.response.status_code
+            if code == 429:
+                return ledger.FetchResult(
+                    status=state, error="rate_limit", retry_at=_cooldown(guard, spec), pages=pages
+                )
+            return ledger.FetchResult(status=state, error=f"http_{code}", pages=pages)
+        if isinstance(reason, httpx.TransportError):
+            code = "timeout" if isinstance(reason, httpx.TimeoutException) else "transport_error"
+            return ledger.FetchResult(status=state, error=code, pages=pages)
+        return ledger.FetchResult(status="incomplete", error="invalid_or_partial_listing", pages=pages)
+    finally:
+        PENDING.reset(pending)
+        ACTIVE.reset(token)
+
+
+def _read_board(
+    spec: BoardSpec,
+    settings: Discovery,
+    client: httpx.Client,
+    guard: Guard,
+    detail_checked: dict[str, int],
+    on_page: Callable[[], None],
+) -> ledger.FetchResult:
+    timeout = settings.timeout_seconds
+    if spec.provider != "avature":
+        jobs = fetch_board(
+            spec.provider,
+            spec.board,
+            company=spec.company,
+            timeout_seconds=timeout,
+            client=client,
+            on_page=on_page,
+            max_pages=settings.incremental_lever_max_pages,
+        )
+        kept = [job for job in jobs if spec.keeps(job)]
+        return ledger.FetchResult(
+            jobs=kept,
+            received=len(jobs),
+            detail_errors={job.id: "missing_description" for job in kept if not job.description.strip()},
+        )
+
+    jobs = avature.list_site(
+        spec.board,
+        company=spec.company,
+        timeout_seconds=timeout,
+        request_delay_seconds=settings.avature.request_delay_seconds,
+        max_pages=settings.avature.max_pages,
+        client=client,
+        on_page=on_page,
+    )
+    kept = [job for job in jobs if spec.keeps(job)]
+    # Check the least recently attempted detail pages first, within the configured budget.
+    to_check = sorted(kept, key=lambda job: (detail_checked.get(job.id, -1), job.id))
+    details, errors = {}, {}
+    for job in to_check[: settings.incremental_detail_limit]:
+        try:
+            enriched = avature.read_detail(job, timeout_seconds=timeout, client=client)
+        except (DiscoveryError, Paused):
+            errors[job.id] = "detail_unavailable"
+            if _cooldown(guard, spec):
+                break
+        else:
+            details[job.id] = enriched
+            if not enriched.description.strip():
+                errors[job.id] = "missing_description"
+    attempted = set(details) | set(errors)
+    deferred = {job.id for job in kept if job.id not in attempted}
+    return ledger.FetchResult(
+        jobs=[details.get(job.id, job) for job in kept],
+        detail_errors=errors,
+        detail_deferred=deferred,
+        retry_at=_cooldown(guard, spec),
+        received=len(jobs),
+    )
+
+
+def collect_once(
+    store: Store,
+    source_specs: Iterable[BoardSpec],
+    *,
+    clock: Callable[[], datetime] = _utc_now,
+    http_client: httpx.Client,
+) -> dict:
+    settings = store.settings
+    data_dir = Path(settings.storage.data_dir)
+    settings.require_external("public job discovery", data_dir)
+    sources = list(source_specs)
+    if len({ledger.scope_key(spec) for spec in sources}) != len(sources):
+        raise InvariantError("Duplicate board scope in the discovery configuration")
+    ledger.migrate(store)
+    run = ledger.begin_run(store, sources, clock())
+    if sources:
+        guard = Guard.local(data_dir, clock=lambda: clock().timestamp())
+        for spec in sources:
+            result = _fetch(spec, settings.discovery, http_client, guard, ledger.detail_schedule(store.db, spec))
+            ledger.ingest_result(store, run, spec, result, clock())
+    ledger.finish_run(store, run, clock())
+    return ledger.discovery_status(store.db, run)
+
+
+def run_configured(settings: Settings) -> dict:
+    data_dir = Path(settings.storage.data_dir)
+    settings.require_external("public job discovery", data_dir)
+    path = inside(data_dir, str(data_dir / settings.discovery.boards_file))
+    if path.name.casefold() in {"profile.json", ".env"}:
+        raise InvariantError("Expected a public board list")
+    sources = load_boards(path)
+    store = Store(settings.storage.db_path, settings)
+    with closing(store.db), httpx.Client() as client:
+        return collect_once(store, sources, http_client=client)
+
+
+def read_status(settings: Settings, run_id: int | None) -> dict:
+    settings.validate_storage_boundary()
+    path = Path(settings.storage.db_path).resolve()
+    if not path.exists():
+        return {"status": "not_run", "sources": [], "events": []}
+    with closing(connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+        db.row_factory = Row
+        db.execute("BEGIN")
+        return ledger.discovery_status(db, run_id)

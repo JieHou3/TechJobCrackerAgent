@@ -81,6 +81,7 @@ SmartRecruiters、iCIMS、SuccessFactors、Oracle、公司自建站的支持按�
 | discovery_runs | run_id、触发类型、计划时隙、开始/结束、配置版本、状态、计数、错误码 |
 | discovery_source_runs | run_id + source_key 唯一、页数、截断、complete、错误、下次可重试时间 |
 | job_observations | source_key + source_post_id、原始链接、关联 job_id、首次/最近观察、原始时间与语义、最新版本 |
+| discovery_job_links | 来源范围、来源岗位 ID、规范化岗位链接、关联旧 ID，保留历史别名 |
 | job_versions | observation_id + content_hash 唯一、规范化正文和结构化字段、观察时间、上一个版本 |
 | discovery_events | 稳定 event_id、job_id、版本、事件种类、来源运行、资格/分析状态 |
 | analysis_queue | job_id + version_hash + analyzer_version 唯一、状态、lease、尝试次数 |
@@ -90,7 +91,7 @@ SmartRecruiters、iCIMS、SuccessFactors、Oracle、公司自建站的支持按�
 
 ### 3.1 每次抓取
 
-1. 通过持久 lease 获取运行和来源执行权，读取网络暂停状态。
+1. 记录运行和来源开始并读取网络暂停状态。单次采集按运行号防止晚到快照覆盖更新水位。定时执行通过持久 lease 获取运行和来源执行权。
 2. 在数据库事务外抓取、分页与解析，记录结果完整性。统一 `FetchResult` 包含 jobs、complete、coverage_kind、pages、next_cursor、warnings、error、time_metadata。
 3. 规范化后比较版本。单个来源的一次结果在一个事务中保存观察、版本、事件、队列和成功水位。
 4. 事务成功才推进该来源水位。失败保留旧完整结果，来源失败独立记录，其他来源继续。

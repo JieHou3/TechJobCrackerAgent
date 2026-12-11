@@ -27,6 +27,7 @@ def main():
         for name in (
             "src",
             "configs/default.yaml",
+            "configs/network-experience.yaml",
             ".claude/skills/cover-letter",
             "pyproject.toml",
             "uv.lock",

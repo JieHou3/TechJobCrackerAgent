@@ -18,6 +18,7 @@ import ipaddress
 import json
 import math
 import re
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -138,6 +139,9 @@ def _greenhouse(item: dict, board: str) -> dict:
     departments = _objects(item.get("departments", []), "departments")
     attributes = _attributes(item, {"updated_at": "updated_at"})
     attributes["greenhouse_post_id"] = _external_id(item.get("id"))
+    requisition = item.get("requisition_id")
+    if isinstance(requisition, str | int) and not isinstance(requisition, bool) and str(requisition).strip():
+        attributes["requisition_id"] = str(requisition).strip()
     if departments:
         attributes["department"] = "; ".join(_text(value.get("name"), "department name") for value in departments)
     # Greenhouse documents entity-encoded HTML, sometimes nested; decode only this provider's HTML.
@@ -159,6 +163,8 @@ def _lever(item: dict, board: str) -> dict:
     categories = _object(item.get("categories", {}), "categories")
     attributes = _attributes(categories, {"commitment": "employment_type", "team": "team", "department": "department"})
     attributes.update(_attributes(item, {"country": "country", "workplaceType": "workplace_type"}))
+    if item.get("applyUrl"):
+        attributes["apply_url"] = _url(item["applyUrl"], "applyUrl")
     description = _description_part(item, "descriptionPlain", "description")
     if not description:
         description = "\n".join(
@@ -219,7 +225,9 @@ def _ashby(item: dict, board: str) -> dict:
             "publishedAt": "published_at",
         },
     )
-    if "isRemote" in item:
+    if item.get("applyUrl"):
+        attributes["apply_url"] = _url(item["applyUrl"], "applyUrl")
+    if item.get("isRemote") is not None:
         if not isinstance(item["isRemote"], bool):
             raise DiscoveryError("isRemote must be a boolean")
         attributes["is_remote"] = str(item["isRemote"]).lower()
@@ -271,7 +279,14 @@ def _get(client: httpx.Client, url: str, params: dict, timeout: float) -> Any:
 
 @parsed_response
 def fetch_board(
-    provider: str, board: str, *, company: str, timeout_seconds: float, client: httpx.Client | None = None
+    provider: str,
+    board: str,
+    *,
+    company: str,
+    timeout_seconds: float,
+    client: httpx.Client | None = None,
+    on_page: Callable[[], None] | None = None,
+    max_pages: int = 50,
 ) -> list[Job]:
     """Fetch one entire public board as untagged jobs, raising on HTTP, shape or pagination failures.
 
@@ -288,7 +303,15 @@ def fetch_board(
         raise DiscoveryError("timeout_seconds must be a finite positive number")
     if client is None:
         with httpx.Client() as owned:
-            return fetch_board(provider, board, company=company, timeout_seconds=timeout_seconds, client=owned)
+            return fetch_board(
+                provider,
+                board,
+                company=company,
+                timeout_seconds=timeout_seconds,
+                client=owned,
+                on_page=on_page,
+                max_pages=max_pages,
+            )
 
     company = company.strip() or board
     jobs: dict[str, Job] = {}
@@ -322,6 +345,8 @@ def fetch_board(
                 jobs[job.id] = job
             except ValueError as exc:
                 raise DiscoveryError(f"Invalid {provider}/{board} posting at batch index {index}: {exc}") from exc
+        if on_page is not None:
+            on_page()
 
     if provider == "greenhouse":
         response = _object(
@@ -349,7 +374,7 @@ def fetch_board(
         add(_objects(response.get("jobs"), "jobs"))
     else:
         skip = 0
-        while True:
+        for _ in range(max_pages):
             items = _objects(
                 _get(
                     client,
@@ -361,9 +386,11 @@ def fetch_board(
             )
             previous_count = len(jobs)
             add(items)
+            if len(jobs) - previous_count != len(items):
+                raise DiscoveryError("Lever pagination repeated postings; refusing a partial or repeated feed")
             if len(items) < _LEVER_PAGE_SIZE:
                 break
-            if len(jobs) == previous_count:
-                raise DiscoveryError("Lever pagination made no progress; refusing a partial or repeated feed")
             skip += len(items)
+        else:
+            raise DiscoveryError("Lever pagination reached the page cap before the end of the board")
     return list(jobs.values())

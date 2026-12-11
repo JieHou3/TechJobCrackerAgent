@@ -11,6 +11,7 @@ never followed. Everything read is untrusted job content: it is shown to the age
 
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 
@@ -164,6 +165,7 @@ def list_site(
     request_delay_seconds: float,
     max_pages: int,
     client: httpx.Client | None = None,
+    on_page: Callable[[], None] | None = None,
 ) -> list[Job]:
     """Every posting on the site, from the listing cards only (no description yet).
 
@@ -181,6 +183,7 @@ def list_site(
                 request_delay_seconds=request_delay_seconds,
                 max_pages=max_pages,
                 client=owned,
+                on_page=on_page,
             )
     company = company.strip() or urlsplit(board).hostname
     jobs: dict[str, Job] = {}
@@ -191,6 +194,8 @@ def list_site(
         if pages:
             time.sleep(request_delay_seconds)
         page = _page(board, company, offset, timeout_seconds, client)
+        if on_page is not None:
+            on_page()
         if page.empty:
             if offset == 0:
                 return []  # the site has no postings right now

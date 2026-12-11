@@ -1,6 +1,6 @@
 # Phase 1 · Sol 实现计划
 
-本计划对应[规格](phase1-discovery.md)。当前为设计切片 P1.0，运行功能尚待实现。先阅读本规格、[测试矩阵](phase1-discovery.tests.md)、[来源研究](phase1-discovery.sources.md)、CLAUDE.md 与 spec.md。
+本计划对应[规格](phase1-discovery.md)。P1.0 交付设计，P1.1 交付单次本地采集和持久增量。先阅读本规格、[测试矩阵](phase1-discovery.tests.md)、[来源研究](phase1-discovery.sources.md)、CLAUDE.md 与 spec.md。
 
 ## 当前代码基线与复用点
 
@@ -38,22 +38,24 @@
 
 输入为合成来源清单、既有 boards 配置或已验证少量官方板。输出为新增/变更/待核列表与每源结果 JSON。先只接已支持的完整招聘板。
 
-建议服务契约如下，具体类型使用 Pydantic/现有 Job。
+已实现服务的主要入口如下。采集接受可注入的时钟和 HTTP client，存储复用现有 SQLite Store。
 
 ```python
-def collect_once(store, source_specs, settings, *, clock, http_client) -> DiscoveryRun:
+def collect_once(store, source_specs, *, clock, http_client) -> dict:
     ...
 
-def ingest_result(store, source_run, fetch_result) -> SourceIngestResult:
+def ingest_result(store, run_id, spec, result, now) -> dict:
     ...
 
-def discovery_status(store, *, since=None) -> DiscoveryStatus:
+def discovery_status(db, run_id=None) -> dict:
     ...
 ```
 
 网络抓取与数据库写入分离。ingest_result 在单一事务内写版本、事件、队列、水位，不调用内部会提前提交的 Store 方法组合出假事务。每次回放相同 source_run/event key 都幂等。启动/失败状态另有独立短事务，崩溃后保留未完成记录。
 
 首个样例至少有首次存量、一个新增、一个正文实质改变、一个格式变化、一个缺失和一源失败。第二次运行无重复新增，第三次重放不多写事件；失效源不会关闭已有职位。跨来源同岗位保留两个出处。
+
+使用现有 boards.yaml。Greenhouse、Lever、Ashby 一次读取正文，Avature 分开读取列表和详情并按配置预算轮转。采集跳过不完整快照，已知岗位主记录在既有标签流程支持新版本前保持原文，新版本可在本地账本中回查。P1.1 验证见[切片记录](phase1-discovery.p1-1.md)。
 
 ### P1.2 来源接入和覆盖扩展
 
@@ -91,7 +93,7 @@ scheduler 把新版本送入 analysis_queue。fetch-jobs 在线消费同一队�
 
 每个实现切片执行项目要求的 uv sync --locked、ruff check、ruff format --check 和 pytest。目标模块先通过，再执行全量检查。基线 Windows 失败须列出测试 ID、同环境复现与相关切片风险；相关测试失败必须修复，无法解决的标为未完成。合成测试通过、真实来源契约通过和连续业务验收分别记录。
 
-当前 P1.0 仅文档，可检查引用、规格一致性、敏感信息、git diff --check 和现有格式基线；运行完整业务测试留给实现变更及合并准备。禁止把本次文档验证写作功能通过。
+设计切片检查引用、规格一致性和敏感信息。实现切片记录离线测试、公开来源验证和仍待实际业务确认的范围。
 
 每个完成切片保存简洁证据文件，包含日期、分支、提交、改动、测试命令/结果、当前限制和下一切片。代码、规格、决定和合成测试一起提交，commit message 使用英文。
 
