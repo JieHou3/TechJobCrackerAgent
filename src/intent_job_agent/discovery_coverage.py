@@ -12,6 +12,7 @@ from sqlite3 import Connection, Row, connect
 from zoneinfo import ZoneInfo
 
 from .config import Settings
+from .discovery_latency import read_timings, summarize_timings
 from .discovery_service import _configured_sources
 from .discovery_store import installed, scope_key, stamp
 from .source_catalog import ROLE_TITLES, plan_queries
@@ -25,6 +26,7 @@ def _read_history(db: Connection, start: str, end: str, recent_start: str, zone:
     latest = {}
     any_complete = set()
     events = {}
+    timings = {}
     if installed(db):
         for row in db.execute(
             """SELECT s.scope,s.status,s.report,r.started_at FROM discovery_source_runs s
@@ -46,6 +48,7 @@ def _read_history(db: Connection, start: str, end: str, recent_start: str, zone:
             (start, end),
         ):
             events.setdefault(row["scope"], Counter())[row["kind"]] = row["n"]
+        timings = read_timings(db, start, end)
     checks = {}
     if _has_table(db, "discovery_lead_checks"):
         for row in db.execute(
@@ -65,7 +68,14 @@ def _read_history(db: Connection, start: str, end: str, recent_start: str, zone:
             item["slots"] += 1
             item["missed_slots"] += row["missed_slots"]
             item["states"][row["state"]] += 1
-    return {"latest": latest, "complete": any_complete, "events": events, "checks": checks, "days": days}
+    return {
+        "latest": latest,
+        "complete": any_complete,
+        "events": events,
+        "checks": checks,
+        "days": days,
+        "timings": timings,
+    }
 
 
 def _totals(sources: list[dict]) -> dict:
@@ -96,7 +106,7 @@ def read_coverage(settings: Settings, catalog_file: str | None, day: date | None
     end = stamp(datetime.combine(day + timedelta(days=1), time.min, zone))
     recent = stamp(datetime.combine(day - timedelta(days=6), time.min, zone))
     path = Path(settings.storage.db_path).resolve()
-    history = {"latest": {}, "complete": set(), "events": {}, "checks": {}, "days": {}}
+    history = {"latest": {}, "complete": set(), "events": {}, "checks": {}, "days": {}, "timings": {}}
     if path.exists():
         with closing(connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
             db.row_factory = Row
@@ -186,6 +196,7 @@ def read_coverage(settings: Settings, catalog_file: str | None, day: date | None
         "by_role_family": {role: _totals([s for s in sources if role in s["role_families"]]) for role in ROLE_TITLES},
         "search_cells": cells,
         "planned_geographies": plan["states_and_dc"] + plan["location_fallbacks"],
+        "publication_to_discovery": summarize_timings(history["timings"], {scope_key(board) for board in boards}),
         "schedule_evidence": {"target_days": 7, "observed_days": len(history["days"]), "days": history["days"]},
     }
 
@@ -220,6 +231,17 @@ def html_report(report: dict) -> str:
             for row in report["search_cells"]
         ),
     )
+    timing = table(
+        ("Cohort", "Observed", "Timed samples", "Median (minutes)", "P95 (minutes)"),
+        (
+            [key]
+            + [
+                report["publication_to_discovery"][key][field]
+                for field in ("observed", "samples", "median_minutes", "p95_minutes")
+            ]
+            for key in ("new", "baseline")
+        ),
+    )
     return (
         '<!doctype html><html lang="en"><meta charset="utf-8"><title>Discovery coverage</title>'
         "<style>body{font:16px system-ui;margin:32px;color:#17263d;background:#f7f9fc}"
@@ -228,6 +250,7 @@ def html_report(report: dict) -> str:
         f"<h1>Discovery coverage · {escape(report['day'])}</h1>"
         f"<p>{escape(report['timezone'])} · {escape(report['outcome'])}</p>"
         f"<h2>Official sources</h2>{sources}<h2>Supplemental searches</h2>{cells}"
+        f"<h2>Source-reported publication to discovery</h2>{timing}"
         "<details><summary>Full report data</summary>"
         f"<pre>{escape(json.dumps(report, indent=2))}</pre></details></html>"
     )
