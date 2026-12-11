@@ -40,6 +40,17 @@ uv run --locked intent-job-agent discovery run --config configs/default.yaml --c
 
 预览同时给出全国四个岗位方向各自的应届、实习和宽标题搜索，以及可由本人打开的 LinkedIn 过去 24 小时搜索链接。待核雇主保留在清单里，采集只执行已启用且已验证的来源。同一招聘板也出现在 boards.yaml 时，采用该文件的个人配置。
 
+### 补充 LinkedIn 线索
+
+从 12 个搜索单元打开合适的站内搜索，把想保留的岗位链接保存为本地 TXT。也可用 [YAML 示例](docs/examples/linkedin-leads.example.yaml)记录原生提醒、已知官网链接或一次零结果的手工查询。
+
+~~~powershell
+uv run --locked intent-job-agent discovery import-linkedin --config configs/default.yaml --file linkedin-leads.yaml
+uv run --locked intent-job-agent discovery leads --config configs/default.yaml
+~~~
+
+导入只读本地输入文件。查看线索可汇总人工与提醒来源、已核实链接与待核线索，并附岗位地址。真正的发布信息使用雇主可核查的时间字段。
+
 ## 反馈怎样改变推荐
 
 默认每天最多展示 7 个推荐岗位和 3 个探索岗位。推荐取当前排序靠前的岗位，探索让你有机会重新考虑原先不太偏好的方向；两者都遵守硬性条件。

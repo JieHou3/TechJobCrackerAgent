@@ -136,7 +136,11 @@ def main(argv=None) -> int:
     plan = operations.add_parser("plan", help="preview public source inventory and nationwide searches")
     for command in (run, plan):
         command.add_argument("--catalog", help="source catalog YAML within the configured data directory")
-    for command in (run, status, plan):
+    imports = operations.add_parser("import-linkedin", help="import a local file of LinkedIn posting links or alerts")
+    imports.add_argument("--file", required=True, help="TXT, YAML or JSON within the configured data directory")
+    leads = operations.add_parser("leads", help="read supplemental leads and query observations without network access")
+    leads.add_argument("--limit", type=int, default=250)
+    for command in (run, status, plan, imports, leads):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument("--config")
         selection.add_argument("--workspace")
@@ -153,6 +157,16 @@ def main(argv=None) -> int:
             from .discovery_service import preview_plan, read_status, run_configured
 
             settings = resolve_settings(config=args.config, workspace=args.workspace)
+            if args.operation in {"import-linkedin", "leads"}:
+                from .discovery_leads import import_configured, read_leads
+
+                report = (
+                    import_configured(settings, args.file)
+                    if args.operation == "import-linkedin"
+                    else read_leads(settings, args.limit)
+                )
+                print(json.dumps(report))
+                return 0
             if args.operation == "run":
                 report = run_configured(settings, args.catalog)
                 print(json.dumps(report))
