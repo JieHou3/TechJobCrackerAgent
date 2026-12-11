@@ -140,7 +140,14 @@ def main(argv=None) -> int:
     imports.add_argument("--file", required=True, help="TXT, YAML or JSON within the configured data directory")
     leads = operations.add_parser("leads", help="read supplemental leads and query observations without network access")
     leads.add_argument("--limit", type=int, default=250)
-    for command in (run, status, plan, imports, leads):
+    curated_import = operations.add_parser("import-curated", help="import a local public new-grad or internship list")
+    curated_import.add_argument("--file", required=True, help="listings.json within the configured data directory")
+    curated_import.add_argument("--revision", required=True, help="full Git commit SHA of the snapshot")
+    curated_import.add_argument("--source", required=True, choices=("new-grad", "internship"))
+    curated = operations.add_parser("curated", help="read the latest imported public new-grad and internship leads")
+    curated.add_argument("--source", choices=("new-grad", "internship"))
+    curated.add_argument("--limit", type=int, default=250)
+    for command in (run, status, plan, imports, leads, curated_import, curated):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument("--config")
         selection.add_argument("--workspace")
@@ -164,6 +171,16 @@ def main(argv=None) -> int:
                     import_configured(settings, args.file)
                     if args.operation == "import-linkedin"
                     else read_leads(settings, args.limit)
+                )
+                print(json.dumps(report))
+                return 0
+            if args.operation in {"import-curated", "curated"}:
+                from .discovery_curated import import_configured, read_curated
+
+                report = (
+                    import_configured(settings, args.source, args.revision, args.file)
+                    if args.operation == "import-curated"
+                    else read_curated(settings, args.source, args.limit)
                 )
                 print(json.dumps(report))
                 return 0

@@ -65,6 +65,8 @@ discovery import-linkedin 接收本地 TXT 链接清单或 YAML/JSON 观察。�
 
 报告展示已配置查询、人工核验或收到提醒的覆盖单元、LinkedIn 独有的官网已核实岗位、重复和待核数量。手工检查与邮件提醒的频率分别展示。使用 LinkedIn 线索做独立抽样审计时，留出样本在评估前不进入导入队列。
 
+应届与实习专题使用 discovery import-curated 导入 Simplify 两个公开 GitHub 清单的本地 listings.json。导入记录来源、提交 SHA、文件摘要和观察时间，只保留来源公开且活跃的条目。来源填报的发布时间、地点、实习季节和担保标记各自保留。discovery curated 显示各来源最近导入的版本。只有匹配本地招聘板已记录的唯一官网 URL 才标为已核实，线索出现、消失、重复导入和来源标记均不改变官网岗位状态或资格。
+
 ### 2.4 注册表和配置
 
 复用 `configs/default.yaml` 的配置体系，增加独立可校验的 `configs/discovery.yaml` 和无个人数据的示例。个人启用清单与搜索偏好保存在 `data/local/`。

@@ -64,7 +64,7 @@ def discovery_status(db, run_id=None) -> dict:
 1. 建立 source inventory 和 12 单元查询矩阵，配置导入保留原文件。
 2. 审核锁定 JobSpy 版本的 supported sites、warnings/errors、分页、时间过滤和职位类型参数；搜索全国及实习样例。
 3. 包装 Workday，核查全分页、详情错误和实际 US 地点，处理共享 worker 全局配置的并发问题。vendor 只改 import。
-4. 加入公开 NG / intern 清单解析和可选搜索 API，进行官网链接解析和新公司发现。
+4. P1.2d 已接入两个公开应届与实习 JSON 清单。用固定版本实测本地导入与官网去重。可选搜索 API 和专题数据的定时更新后续按来源许可推进。
 5. 根据漏岗样本选择至少一种额外重要 ATS/自建站适配。每个新增 provider 必须有 fixture 与一站实际契约验证。
 6. 把 source inventory 的 candidate/verified/unsupported/blocked 分别显示。未成功接入的大企业进入缺口清单，按覆盖价值继续解决。
 7. 交付 LinkedIn Jobs 人工搜索清单及链接导入，并将线上提醒接入作为可选配置。先用合成链接与提醒验证去重、脱敏、时间语义和覆盖统计。任一其他来源的试运转不得启动未获平台授权的 LinkedIn 网站采集。真实站内验证由本人用原生筛选抽查四个方向，同时核查宽标题和实习路径。
