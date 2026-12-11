@@ -149,8 +149,12 @@ def main(argv=None) -> int:
     curated.add_argument("--limit", type=int, default=250)
     tick = operations.add_parser("tick", help="run the latest due public discovery slot")
     tick.add_argument("--catalog", help="source catalog YAML within the configured data directory")
+    tick.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
+    schedule = operations.add_parser("schedule", help="manage local Windows discovery scheduling")
+    schedule.add_argument("action", choices=("preview", "install", "status", "disable"))
+    schedule.add_argument("--catalog", help="source catalog YAML within the configured data directory")
     ticks = operations.add_parser("ticks", help="view recent local discovery slots")
-    for command in (run, status, plan, imports, leads, curated_import, curated, tick, ticks):
+    for command in (run, status, plan, imports, leads, curated_import, curated, tick, ticks, schedule):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument("--config")
         selection.add_argument("--workspace")
@@ -187,12 +191,22 @@ def main(argv=None) -> int:
                 )
                 print(json.dumps(report))
                 return 0
+            if args.operation == "schedule":
+                from .discovery_windows_task import manage
+
+                config = args.config or str(Path(args.workspace or default_workspace()) / "settings.yaml")
+                print(json.dumps(manage(settings, args.action, config=config, catalog=args.catalog)))
+                return 0
             if args.operation in {"tick", "ticks"}:
                 from .discovery_schedule import read_ticks, run_configured_tick
 
                 if args.operation == "ticks":
                     print(json.dumps(read_ticks(settings)))
                     return 0
+                if args.scheduled:
+                    from .discovery_schedule import logged_tick
+
+                    return logged_tick(settings, args.catalog)
                 report = run_configured_tick(settings, args.catalog)
                 print(json.dumps(report))
                 return {"partial": 3, "failed": 4}.get(report["status"], 0)

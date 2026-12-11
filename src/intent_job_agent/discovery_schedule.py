@@ -201,3 +201,34 @@ def read_ticks(settings: Settings) -> list[dict]:
             | (json.loads(row["report"]) if row["report"] else {})
             for row in rows
         ]
+
+
+def logged_tick(settings: Settings, catalog_file: str | None) -> int:
+    """Save the most recent scheduled task output without requiring a console."""
+    from os import replace
+    from tempfile import NamedTemporaryFile
+
+    from pydantic import ValidationError
+
+    from .domain import InvariantError
+
+    settings.validate_storage_boundary()
+    path = Path(settings.storage.db_path).resolve().with_suffix(".discovery-last-tick.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        report = run_configured_tick(settings, catalog_file)
+    except (InvariantError, OSError, ValueError, ValidationError) as error:
+        report = {"status": "error", "error": str(error)}
+    report.update(checked_at=ledger.stamp(_utc_now()))
+    temp = None
+    try:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=".discovery-tick-", delete=False
+        ) as output:
+            temp = Path(output.name)
+            json.dump(report, output)
+        replace(temp, path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+    return {"error": 2, "partial": 3, "failed": 4}.get(report["status"], 0)
