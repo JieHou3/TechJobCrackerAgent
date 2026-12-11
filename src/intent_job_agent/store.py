@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, analysis_id TEXT NOT 
 CREATE TABLE IF NOT EXISTS decisions (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, analysis_id TEXT,
                                       kind TEXT NOT NULL, proposal_id TEXT, payload TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tagged (job_id TEXT PRIMARY KEY, tagged_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tagging_events (
+    job_id TEXT NOT NULL, tagged_at TEXT NOT NULL, PRIMARY KEY (job_id, tagged_at)
+);
+INSERT OR IGNORE INTO tagging_events SELECT job_id,tagged_at FROM tagged;
+CREATE TRIGGER IF NOT EXISTS record_tagging_event AFTER INSERT ON tagged
+BEGIN
+    INSERT OR IGNORE INTO tagging_events VALUES (NEW.job_id,NEW.tagged_at);
+END;
 CREATE TABLE IF NOT EXISTS selections (day TEXT NOT NULL, job_id TEXT NOT NULL, slot TEXT NOT NULL,
                                        position INTEGER NOT NULL, PRIMARY KEY (day, job_id));
 CREATE TABLE IF NOT EXISTS board_snapshots (seq INTEGER PRIMARY KEY, source TEXT NOT NULL, board TEXT NOT NULL,
@@ -226,7 +234,10 @@ class Store:
         job = self.job(job_id).model_copy(update={"tags": tags})
         with self._tx():
             self.db.execute("UPDATE jobs SET data = ? WHERE id = ?", (job.model_dump_json(), job_id))
-            self.db.execute("INSERT OR REPLACE INTO tagged (job_id, tagged_at) VALUES (?, ?)", (job_id, _now()))
+            self.db.execute(
+                "INSERT OR REPLACE INTO tagged (job_id, tagged_at) VALUES (?, ?)",
+                (job_id, datetime.now(UTC).isoformat(timespec="microseconds")),
+            )
             # Tagged now, so the dimensions that need backfill for older jobs are already covered.
             for dimension in self.settings.tagging.backfill_dimensions:
                 own = [tag for tag in tags if tag.startswith(dimension + ".")]
@@ -289,7 +300,7 @@ class Store:
 
     def tagged_on(self, day: str) -> int:
         """Jobs fully tagged on `day` (local date), for the daily tagging budget."""
-        rows = self.db.execute("SELECT tagged_at FROM tagged").fetchall()
+        rows = self.db.execute("SELECT tagged_at FROM tagging_events").fetchall()
         return sum(1 for row in rows if datetime.fromisoformat(row["tagged_at"]).astimezone().date().isoformat() == day)
 
     def untagged_jobs(self) -> list[Job]:
