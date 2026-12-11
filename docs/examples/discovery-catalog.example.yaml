@@ -412,12 +412,14 @@ sources:
     access_notes: Pending verification of the employer careers link and its public ATS contract.
   - company_id: applied-materials
     company: "Applied Materials"
-    provider: custom
-    board: applied-materials
+    provider: workday
+    board: https://amat.wd1.myworkdayjobs.com/External
+    verification_url: https://amat.wd1.myworkdayjobs.com/wday/cxs/amat/External/jobs
     official_careers_url: https://www.appliedmaterials.com/us/en/careers.html
-    verification_status: candidate
+    verification_status: blocked
+    enabled: false
     role_families: [industrial, applied, data_platform]
-    access_notes: Pending verification of the employer careers link and its public ATS contract.
+    access_notes: The public CXS listing returned HTTP 429 during verification.
   - company_id: asml
     company: "ASML"
     provider: custom
@@ -444,12 +446,14 @@ sources:
     access_notes: Pending verification of the employer careers link and its public ATS contract.
   - company_id: intel
     company: "Intel"
-    provider: custom
-    board: intel
+    provider: workday
+    board: https://intel.wd1.myworkdayjobs.com/External
+    verification_url: https://intel.wd1.myworkdayjobs.com/wday/cxs/intel/External/jobs
     official_careers_url: https://jobs.intel.com/
-    verification_status: candidate
+    verification_status: blocked
+    enabled: false
     role_families: [industrial, applied, data_platform]
-    access_notes: Pending verification of the employer careers link and its public ATS contract.
+    access_notes: The public CXS listing did not complete pagination during verification.
   - company_id: amd
     company: "AMD"
     provider: custom
@@ -460,12 +464,14 @@ sources:
     access_notes: Pending verification of the employer careers link and its public ATS contract.
   - company_id: nvidia
     company: "NVIDIA"
-    provider: custom
-    board: nvidia
+    provider: workday
+    board: https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite
+    verification_url: https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/jobs
     official_careers_url: https://www.nvidia.com/en-us/about-nvidia/careers/
-    verification_status: candidate
+    verification_status: blocked
+    enabled: false
     role_families: [industrial, applied, data_platform]
-    access_notes: Pending verification of the employer careers link and its public ATS contract.
+    access_notes: The first public CXS page was readable. A later page returned HTTP 429.
   - company_id: qualcomm
     company: "Qualcomm"
     provider: custom

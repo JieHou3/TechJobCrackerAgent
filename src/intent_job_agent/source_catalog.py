@@ -11,7 +11,7 @@ from urllib.parse import urlencode, urlsplit
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from . import avature
+from . import avature, workday_board
 from .boards import BoardSpec
 from .discovery import _url
 from .domain import InvariantError
@@ -79,6 +79,11 @@ class Source(BaseModel):
     def source_key(self) -> str:
         return f"{self.provider}:{self.region}:{self.board}"
 
+    @field_validator("board")
+    @classmethod
+    def canonical_board(cls, value: str, info) -> str:
+        return workday_board.Board.parse(value).site_url if info.data.get("provider") == "workday" else value
+
     @field_validator("official_careers_url", "verification_url")
     @classmethod
     def public_url(cls, value: str | None) -> str | None:
@@ -102,12 +107,16 @@ class Source(BaseModel):
                 raise ValueError("Verification URL does not match the configured ATS tenant")
         elif self.provider == "avature" and urlsplit(self.verification_url).netloc != urlsplit(self.board).netloc:
             raise ValueError("Verification URL does not match the configured Avature tenant")
+        elif self.provider == "workday" and self.verification_url != workday_board.Board.parse(self.board).list_url:
+            raise ValueError("Verification URL does not match the configured Workday tenant and site")
         return self
 
     def to_board(self) -> BoardSpec | None:
         if not self.enabled or self.verification_status != "verified":
             return None
-        if self.provider not in {"greenhouse", "lever", "ashby", "avature"} or self.region == "eu":
+        if self.provider not in {"greenhouse", "lever", "ashby", "avature", "workday"}:
+            return None
+        if self.provider == "lever" and self.region == "eu":
             return None
         return BoardSpec(provider=self.provider, board=self.board, company=self.company)
 

@@ -19,13 +19,14 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from .boards import BoardSpec
 from .domain import InvariantError, Job
 from .duplicates import link_key
+from .workday_board import canonical_posting_path
 
 if TYPE_CHECKING:
     from .store import Store
 
 SCHEMA_VERSION = 1
 ANALYZER_VERSION = "pending-v1"
-TIME_FIELDS = {"updated_at", "published_at", "created_at", "posted_at"}
+TIME_FIELDS = {"updated_at", "published_at", "created_at", "posted_at", "source_posted_label"}
 TRACKING = {"gh_src", "lever-source", "gclid", "fbclid", "msclkid"}
 
 SCHEMA = (
@@ -171,7 +172,9 @@ def _canonical_url(link: str) -> str:
         for key, value in parse_qsl(url.query, keep_blank_values=True)
         if key.casefold() not in TRACKING and not key.casefold().startswith("utm_")
     ]
-    return urlunsplit((url.scheme.lower(), url.netloc.lower(), url.path or "/", urlencode(query), url.fragment))
+    return urlunsplit(
+        (url.scheme.lower(), url.netloc.lower(), canonical_posting_path(url) or "/", urlencode(query), url.fragment)
+    )
 
 
 def _text(text: str) -> str:
@@ -284,6 +287,8 @@ def record_event(db: sqlite3.Connection, run_id: int, scope: str, row: sqlite3.R
     }
     if job is not None:
         event.update(title=job.title, company=job.company, location=job.location)
+        if label := job.attributes.get("source_posted_label"):
+            event["source_posted_label"] = label
     db.execute(
         "INSERT INTO discovery_events VALUES (?,?,?,?,?)",
         (run_id, scope, row["post_id"], kind, json.dumps(event)),
@@ -291,7 +296,7 @@ def record_event(db: sqlite3.Connection, run_id: int, scope: str, row: sqlite3.R
 
 
 def detail_schedule(db: sqlite3.Connection, spec: BoardSpec) -> dict[str, int]:
-    if spec.provider != "avature":
+    if spec.provider not in {"avature", "workday"}:
         return {}
     return dict(
         db.execute(

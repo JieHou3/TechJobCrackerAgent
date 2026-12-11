@@ -51,6 +51,8 @@ SmartRecruiters、iCIMS、SuccessFactors、Oracle、公司自建站的支持按�
 
 旧示例里的湾区限定和 intern 排除不能进入全国 NG + intern 示例。相关词命中正文时不直接代表岗位职级，例如“向 senior engineer 汇报”。不以公司名称、毕业年份缺失或 sponsorship 未说明作为采集排除条件。
 
+Workday 单次采集接受已核验的雇主站点，通过公开 CXS 分页获取列表。校验每页进度、岗位唯一性及总数，列表不完整时保留上轮完整水位。详情共用独立采集预算，职位的相对发布日期保留为来源原文。遇到 HTTP 429 时沿用来源冷却。
+
 ### 2.3 LinkedIn Jobs 补充来源
 
 用 12 个核心搜索单元生成可人工打开的搜索清单。界面给出职位名称或关键词、United States 与 Date posted → Past 24 hours，保留全部工作方式。标题宽搜与应届、实习分开。初级筛选作为可选快捷项，避免漏掉未标经验级别的岗位。

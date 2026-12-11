@@ -56,7 +56,7 @@ def test_registry_plans_only_enabled_verified_supported_sources(tmp_path):
                     source(
                         company_id="second",
                         company="Second",
-                        board="second",
+                        board="https://synthetic.wd1.myworkdayjobs.com/External",
                         provider="workday",
                         verification_status="unsupported",
                         verified_at=None,

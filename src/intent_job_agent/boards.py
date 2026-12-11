@@ -10,13 +10,13 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, model_validator
 
-from . import avature
+from . import avature, workday_board
 from .domain import InvariantError, Job
 
 
 class BoardSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    provider: Literal["greenhouse", "lever", "ashby", "avature"]
+    provider: Literal["greenhouse", "lever", "ashby", "avature", "workday"]
     board: str  # a board token; for avature, the site's HTTPS address
     company: str = ""
     title_include: tuple[str, ...] = ()
@@ -25,7 +25,12 @@ class BoardSpec(BaseModel):
     @field_validator("board")
     @classmethod
     def _site_address(cls, board: str, info) -> str:
-        return avature.site_url(board) if info.data.get("provider") == "avature" else board
+        provider = info.data.get("provider")
+        if provider == "avature":
+            return avature.site_url(board)
+        if provider == "workday":
+            return workday_board.Board.parse(board).site_url
+        return board
 
     @model_validator(mode="after")
     def _country_filter_only_on_avature(self) -> "BoardSpec":

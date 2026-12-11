@@ -9,7 +9,7 @@ from sqlite3 import Row, connect
 
 import httpx
 
-from . import avature
+from . import avature, workday_board
 from . import discovery_store as ledger
 from .boards import BoardSpec, load_boards
 from .config import Discovery, Settings
@@ -26,6 +26,8 @@ def _utc_now() -> datetime:
 
 
 def _root_url(spec: BoardSpec) -> str:
+    if spec.provider == "workday":
+        return workday_board.Board.parse(spec.board).list_url
     return {
         "greenhouse": f"https://boards-api.greenhouse.io/v1/boards/{spec.board}/jobs",
         "lever": f"https://api.lever.co/v0/postings/{spec.board}",
@@ -93,7 +95,7 @@ def _read_board(
     on_page: Callable[[], None],
 ) -> ledger.FetchResult:
     timeout = settings.timeout_seconds
-    if spec.provider != "avature":
+    if spec.provider not in {"avature", "workday"}:
         jobs = fetch_board(
             spec.provider,
             spec.board,
@@ -110,22 +112,35 @@ def _read_board(
             detail_errors={job.id: "missing_description" for job in kept if not job.description.strip()},
         )
 
-    jobs = avature.list_site(
-        spec.board,
-        company=spec.company,
-        timeout_seconds=timeout,
-        request_delay_seconds=settings.avature.request_delay_seconds,
-        max_pages=settings.avature.max_pages,
-        client=client,
-        on_page=on_page,
-    )
+    if spec.provider == "workday":
+        jobs = workday_board.list_board(
+            workday_board.Board.parse(spec.board),
+            company=spec.company,
+            client=client,
+            timeout=timeout,
+            max_pages=settings.incremental_workday_max_pages,
+            delay=settings.incremental_workday_delay_seconds,
+            on_page=on_page,
+        )
+        read_detail = workday_board.read_detail
+    else:
+        jobs = avature.list_site(
+            spec.board,
+            company=spec.company,
+            timeout_seconds=timeout,
+            request_delay_seconds=settings.avature.request_delay_seconds,
+            max_pages=settings.avature.max_pages,
+            client=client,
+            on_page=on_page,
+        )
+        read_detail = avature.read_detail
     kept = [job for job in jobs if spec.keeps(job)]
     # Check the least recently attempted detail pages first, within the configured budget.
     to_check = sorted(kept, key=lambda job: (detail_checked.get(job.id, -1), job.id))
     details, errors = {}, {}
     for job in to_check[: settings.incremental_detail_limit]:
         try:
-            enriched = avature.read_detail(job, timeout_seconds=timeout, client=client)
+            enriched = read_detail(job, timeout_seconds=timeout, client=client)
         except (DiscoveryError, Paused):
             errors[job.id] = "detail_unavailable"
             if _cooldown(guard, spec):
