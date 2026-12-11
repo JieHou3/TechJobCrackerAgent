@@ -17,6 +17,7 @@ from .discovery import DiscoveryError, fetch_board
 from .domain import InvariantError
 from .importing import inside
 from .network_experience import ACTIVE, PENDING, Guard, Paused, scope
+from .source_catalog import Catalog, load_catalog, merge_boards, plan_queries
 from .store import Store
 
 
@@ -168,13 +169,43 @@ def collect_once(
     return ledger.discovery_status(store.db, run)
 
 
-def run_configured(settings: Settings) -> dict:
-    data_dir = Path(settings.storage.data_dir)
-    settings.require_external("public job discovery", data_dir)
-    path = inside(data_dir, str(data_dir / settings.discovery.boards_file))
+def _source_file(data_dir: Path, filename: str) -> Path:
+    path = inside(data_dir, str(data_dir / filename))
     if path.name.casefold() in {"profile.json", ".env"}:
-        raise InvariantError("Expected a public board list")
-    sources = load_boards(path)
+        raise InvariantError("Expected a public source configuration")
+    return path
+
+
+def _configured_sources(
+    settings: Settings, catalog_file: str | None, *, allow_missing_boards: bool
+) -> tuple[list[BoardSpec], Catalog, list[str]]:
+    data_dir = Path(settings.storage.data_dir)
+    settings.validate_storage_boundary()
+    filename = settings.discovery.boards_file
+    configured = data_dir / filename
+    legacy = (
+        load_boards(_source_file(data_dir, filename))
+        if configured.exists() or configured.is_symlink() or not allow_missing_boards
+        else []
+    )
+    catalog = load_catalog(_source_file(data_dir, catalog_file)) if catalog_file else Catalog()
+    boards, overrides = merge_boards(legacy, catalog)
+    return boards, catalog, overrides
+
+
+def preview_plan(settings: Settings, catalog_file: str | None) -> dict:
+    boards, catalog, overrides = _configured_sources(settings, catalog_file, allow_missing_boards=True)
+    return {
+        "catalog": catalog.preview(),
+        "queries": plan_queries(),
+        "board_count": len(boards),
+        "legacy_overrides": overrides,
+    }
+
+
+def run_configured(settings: Settings, catalog_file: str | None = None) -> dict:
+    settings.require_external("public job discovery")
+    sources, _, _ = _configured_sources(settings, catalog_file, allow_missing_boards=bool(catalog_file))
     store = Store(settings.storage.db_path, settings)
     with closing(store.db), httpx.Client() as client:
         return collect_once(store, sources, http_client=client)

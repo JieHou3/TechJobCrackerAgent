@@ -59,6 +59,8 @@ def discovery_status(db, run_id=None) -> dict:
 
 ### P1.2 来源接入和覆盖扩展
 
+按可以独立运行和复核的能力推进。P1.2a 交付公司来源清单、旧配置兼容及全国 12 单元计划。P1.2b 交付补充岗位线索的导入和溯源。随后用独立来源切片接通 Workday、区域 ATS 与受支持的聚合搜索，再核验整体覆盖。每次交付更新可采集来源和失败清单。
+
 1. 建立 source inventory 和 12 单元查询矩阵，配置导入保留原文件。
 2. 审核锁定 JobSpy 版本的 supported sites、warnings/errors、分页、时间过滤和职位类型参数；搜索全国及实习样例。
 3. 包装 Workday，核查全分页、详情错误和实际 US 地点，处理共享 worker 全局配置的并发问题。vendor 只改 import。

@@ -69,6 +69,8 @@ SmartRecruiters、iCIMS、SuccessFactors、Oracle、公司自建站的支持按�
 
 导入已有 `boards.yaml`、`searches.yaml`、`employers.yaml` 时生成兼容映射和预览，保留用户配置原文件。新 source 参数不能静默传给只接受旧 BoardSpec 的接口。查询配置和意图层分别管理，避免重新校准改变采集范围。
 
+单次采集可用 --catalog 选择位于本地数据目录的来源清单。采集接收已验证、已启用且适配器可运行的来源。legacy boards.yaml 对同一招聘板的公司名和过滤条件优先，预览列出重叠项和待核来源。discovery plan 生成 12 个全国搜索单元、LinkedIn 人工搜索链接和可供补查的 50 州及 DC 配置。预览不请求网站，不写数据库，不把搜索计划记为已执行覆盖。
+
 ## 3. 数据与增量契约
 
 继续使用现有 `Job`、SQLite Store、稳定岗位 ID 和去重逻辑。新增 Observation 只包装 Job 与来源元数据。数据库迁移采用有版本、幂等、事务式添加，兼容已有标签、label、申请和表单复核记录。

@@ -31,6 +31,15 @@ uv run --locked intent-job-agent discovery status --config configs/default.yaml
 
 采集支持 Greenhouse、Lever、Ashby 和 Avature。首轮将存量记为 baseline，后续 JSON 列出新增、实质变化、缺失和恢复，并为事件附原始链接。每个来源都有独立状态和最近一次完整采集时间。状态命令从 SQLite 读取结果，可加 --run-id 查看指定轮次。运行只请求配置的公开招聘板，分析任务先保存到本地队列，等后续流程处理。命令返回 0 表示完成或跳过，3 表示部分来源失败，4 表示所有来源失败，2 表示本地配置或数据库错误。[实现与验证范围](specs/phase1-discovery.plan.md#p11-首个最小切片)
 
+首次扩充来源时，可将 [40 家公开招聘板示例](docs/examples/discovery-catalog.example.yaml)复制到本地数据目录，再选用该清单。
+
+~~~powershell
+uv run --locked intent-job-agent discovery plan --config configs/default.yaml --catalog discovery-catalog.example.yaml
+uv run --locked intent-job-agent discovery run --config configs/default.yaml --catalog discovery-catalog.example.yaml
+~~~
+
+预览同时给出全国四个岗位方向各自的应届、实习和宽标题搜索，以及可由本人打开的 LinkedIn 过去 24 小时搜索链接。待核雇主保留在清单里，采集只执行已启用且已验证的来源。同一招聘板也出现在 boards.yaml 时，采用该文件的个人配置。
+
 ## 反馈怎样改变推荐
 
 默认每天最多展示 7 个推荐岗位和 3 个探索岗位。推荐取当前排序靠前的岗位，探索让你有机会重新考虑原先不太偏好的方向；两者都遵守硬性条件。

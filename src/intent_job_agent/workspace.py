@@ -133,7 +133,10 @@ def main(argv=None) -> int:
     operations = discovery.add_subparsers(dest="operation", required=True)
     run = operations.add_parser("run", help="perform one collection pass")
     status = operations.add_parser("status", help="read the latest or specified run without network access")
-    for command in (run, status):
+    plan = operations.add_parser("plan", help="preview public source inventory and nationwide searches")
+    for command in (run, plan):
+        command.add_argument("--catalog", help="source catalog YAML within the configured data directory")
+    for command in (run, status, plan):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument("--config")
         selection.add_argument("--workspace")
@@ -147,13 +150,16 @@ def main(argv=None) -> int:
             print(f"Chrome: {binding.profile}")
             return 0
         if args.command == "discovery":
-            from .discovery_service import read_status, run_configured
+            from .discovery_service import preview_plan, read_status, run_configured
 
             settings = resolve_settings(config=args.config, workspace=args.workspace)
             if args.operation == "run":
-                report = run_configured(settings)
+                report = run_configured(settings, args.catalog)
                 print(json.dumps(report))
                 return {"partial": 3, "failed": 4}.get(report["status"], 0)
+            if args.operation == "plan":
+                print(json.dumps(preview_plan(settings, args.catalog)))
+                return 0
             print(json.dumps(read_status(settings, args.run_id)))
             return 0
         root = initialize(args.workspace)
