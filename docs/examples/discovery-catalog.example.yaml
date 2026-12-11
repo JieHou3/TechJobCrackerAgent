@@ -1638,3 +1638,463 @@ sources:
     verification_status: verified
     role_families: [industrial]
     enabled: true
+  - company_id: bedrock-robotics
+    company: "Bedrock Robotics"
+    provider: ashby
+    board: bedrock-robotics
+    official_careers_url: https://jobs.ashbyhq.com/bedrock-robotics
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/bedrock-robotics
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, industrial]
+    enabled: true
+  - company_id: gecko-robotics
+    company: "Gecko Robotics"
+    provider: ashby
+    board: gecko-robotics
+    official_careers_url: https://jobs.ashbyhq.com/gecko-robotics
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/gecko-robotics
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, industrial]
+    enabled: true
+  - company_id: addepar
+    company: "Addepar"
+    provider: greenhouse
+    board: addepar1
+    official_careers_url: https://job-boards.greenhouse.io/addepar1
+    verification_url: https://boards-api.greenhouse.io/v1/boards/addepar1/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [data_platform]
+    enabled: true
+  - company_id: moloco
+    company: "Moloco"
+    provider: greenhouse
+    board: moloco
+    official_careers_url: https://job-boards.greenhouse.io/moloco
+    verification_url: https://boards-api.greenhouse.io/v1/boards/moloco/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: national-life
+    company: "National Life"
+    provider: greenhouse
+    board: nationallifeinsurancecompany
+    official_careers_url: https://job-boards.greenhouse.io/nationallifeinsurancecompany
+    verification_url: https://boards-api.greenhouse.io/v1/boards/nationallifeinsurancecompany/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: neighbor
+    company: "Neighbor"
+    provider: lever
+    board: neighbor
+    official_careers_url: https://jobs.lever.co/neighbor
+    verification_url: https://api.lever.co/v0/postings/neighbor
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: network-bio
+    company: "Network Bio"
+    provider: greenhouse
+    board: networkbio
+    official_careers_url: https://job-boards.greenhouse.io/networkbio
+    verification_url: https://boards-api.greenhouse.io/v1/boards/networkbio/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: nexttoken
+    company: "NextToken"
+    provider: ashby
+    board: nexttoken
+    official_careers_url: https://jobs.ashbyhq.com/nexttoken
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/nexttoken
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: nexus-cognitive-technologies
+    company: "Nexus Cognitive Technologies"
+    provider: ashby
+    board: nexus-cognitive
+    official_careers_url: https://jobs.ashbyhq.com/nexus-cognitive
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/nexus-cognitive
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [data_platform]
+    enabled: true
+  - company_id: normal-computing
+    company: "Normal Computing"
+    provider: ashby
+    board: normalcomputing
+    official_careers_url: https://jobs.ashbyhq.com/normalcomputing
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/normalcomputing
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: nubank
+    company: "Nubank"
+    provider: ashby
+    board: nubank
+    official_careers_url: https://jobs.ashbyhq.com/nubank
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/nubank
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: odys-aviation
+    company: "Odys Aviation"
+    provider: ashby
+    board: odys-aviation
+    official_careers_url: https://jobs.ashbyhq.com/odys-aviation
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/odys-aviation
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial]
+    enabled: true
+  - company_id: odyssey
+    company: "Odyssey"
+    provider: ashby
+    board: odysseyml
+    official_careers_url: https://jobs.ashbyhq.com/odysseyml
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/odysseyml
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: oligo-space
+    company: "Oligo Space"
+    provider: ashby
+    board: oligo
+    official_careers_url: https://jobs.ashbyhq.com/oligo
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/oligo
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: orbis-operations
+    company: "Orbis Operations"
+    provider: greenhouse
+    board: orbisoperations
+    official_careers_url: https://job-boards.greenhouse.io/orbisoperations
+    verification_url: https://boards-api.greenhouse.io/v1/boards/orbisoperations/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: pangram-labs
+    company: "Pangram Labs"
+    provider: ashby
+    board: pangramlabs
+    official_careers_url: https://jobs.ashbyhq.com/pangramlabs
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/pangramlabs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: patientpoint
+    company: "PatientPoint"
+    provider: greenhouse
+    board: patientpointinviteonly
+    official_careers_url: https://job-boards.greenhouse.io/patientpointinviteonly
+    verification_url: https://boards-api.greenhouse.io/v1/boards/patientpointinviteonly/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [data_platform]
+    enabled: true
+  - company_id: pattern
+    company: "Pattern"
+    provider: lever
+    board: pattern
+    official_careers_url: https://jobs.lever.co/pattern
+    verification_url: https://api.lever.co/v0/postings/pattern
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: periodic-labs
+    company: "Periodic Labs"
+    provider: ashby
+    board: periodic-labs
+    official_careers_url: https://jobs.ashbyhq.com/periodic-labs
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/periodic-labs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: pluralis-research
+    company: "Pluralis Research"
+    provider: ashby
+    board: pluralis-research
+    official_careers_url: https://jobs.ashbyhq.com/pluralis-research
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/pluralis-research
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: preference-model
+    company: "Preference Model"
+    provider: ashby
+    board: Preference-Model
+    official_careers_url: https://jobs.ashbyhq.com/Preference-Model
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/Preference-Model
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: quora
+    company: "Quora"
+    provider: ashby
+    board: quora
+    official_careers_url: https://jobs.ashbyhq.com/quora
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/quora
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: recidiviz
+    company: "Recidiviz"
+    provider: greenhouse
+    board: recidiviz
+    official_careers_url: https://job-boards.greenhouse.io/recidiviz
+    verification_url: https://boards-api.greenhouse.io/v1/boards/recidiviz/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: redapt
+    company: "Redapt"
+    provider: greenhouse
+    board: redapt
+    official_careers_url: https://job-boards.greenhouse.io/redapt
+    verification_url: https://boards-api.greenhouse.io/v1/boards/redapt/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: revenue-analytics
+    company: "Revenue Analytics"
+    provider: lever
+    board: revenueanalytics
+    official_careers_url: https://jobs.lever.co/revenueanalytics
+    verification_url: https://api.lever.co/v0/postings/revenueanalytics
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: rosaiclabs
+    company: "RosaicLabs"
+    provider: lever
+    board: rosaiclabs
+    official_careers_url: https://jobs.lever.co/rosaiclabs
+    verification_url: https://api.lever.co/v0/postings/rosaiclabs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: rugged-robotics
+    company: "Rugged Robotics"
+    provider: greenhouse
+    board: ruggedrobotics
+    official_careers_url: https://job-boards.greenhouse.io/ruggedrobotics
+    verification_url: https://boards-api.greenhouse.io/v1/boards/ruggedrobotics/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial]
+    enabled: true
+  - company_id: saviynt
+    company: "Saviynt"
+    provider: lever
+    board: saviynt
+    official_careers_url: https://jobs.lever.co/saviynt
+    verification_url: https://api.lever.co/v0/postings/saviynt
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: shield-ai
+    company: "Shield AI"
+    provider: ashby
+    board: shield
+    official_careers_url: https://jobs.ashbyhq.com/shield
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/shield
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: smartsheet
+    company: "Smartsheet"
+    provider: greenhouse
+    board: smartsheetjobads
+    official_careers_url: https://job-boards.greenhouse.io/smartsheetjobads
+    verification_url: https://boards-api.greenhouse.io/v1/boards/smartsheetjobads/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: strada-education-foundation
+    company: "Strada Education Foundation"
+    provider: lever
+    board: stradaeducation
+    official_careers_url: https://jobs.lever.co/stradaeducation
+    verification_url: https://api.lever.co/v0/postings/stradaeducation
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: sunday-robotics
+    company: "Sunday Robotics"
+    provider: ashby
+    board: sunday
+    official_careers_url: https://jobs.ashbyhq.com/sunday
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/sunday
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial]
+    enabled: true
+  - company_id: tactile-medical
+    company: "Tactile Medical"
+    provider: greenhouse
+    board: tactilemedical
+    official_careers_url: https://job-boards.greenhouse.io/tactilemedical
+    verification_url: https://boards-api.greenhouse.io/v1/boards/tactilemedical/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: terranova
+    company: "Terranova"
+    provider: ashby
+    board: terranova
+    official_careers_url: https://jobs.ashbyhq.com/terranova
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/terranova
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: the-brattle-group
+    company: "The Brattle Group"
+    provider: greenhouse
+    board: thebrattlegroup
+    official_careers_url: https://job-boards.greenhouse.io/thebrattlegroup
+    verification_url: https://boards-api.greenhouse.io/v1/boards/thebrattlegroup/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: trener-robotics
+    company: "Trener Robotics"
+    provider: ashby
+    board: trener-robotics
+    official_careers_url: https://jobs.ashbyhq.com/trener-robotics
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/trener-robotics
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial]
+    enabled: true
+  - company_id: true-anomaly
+    company: "True Anomaly"
+    provider: greenhouse
+    board: trueanomalyinc
+    official_careers_url: https://job-boards.greenhouse.io/trueanomalyinc
+    verification_url: https://boards-api.greenhouse.io/v1/boards/trueanomalyinc/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: truveta
+    company: "Truveta"
+    provider: greenhouse
+    board: truveta
+    official_careers_url: https://job-boards.greenhouse.io/truveta
+    verification_url: https://boards-api.greenhouse.io/v1/boards/truveta/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: untillabs
+    company: "UntilLabs"
+    provider: lever
+    board: until
+    official_careers_url: https://jobs.lever.co/until
+    verification_url: https://api.lever.co/v0/postings/until
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial]
+    enabled: true
+  - company_id: vertex-service-partners
+    company: "Vertex Service Partners"
+    provider: greenhouse
+    board: vertexservicepartners
+    official_careers_url: https://job-boards.greenhouse.io/vertexservicepartners
+    verification_url: https://boards-api.greenhouse.io/v1/boards/vertexservicepartners/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: wayve
+    company: "Wayve"
+    provider: ashby
+    board: wayve
+    official_careers_url: https://jobs.ashbyhq.com/wayve
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/wayve
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: wep-clinical
+    company: "WEP Clinical"
+    provider: lever
+    board: wepclinical
+    official_careers_url: https://jobs.lever.co/wepclinical
+    verification_url: https://api.lever.co/v0/postings/wepclinical
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: woven
+    company: "Woven"
+    provider: lever
+    board: woven-by-toyota
+    official_careers_url: https://jobs.lever.co/woven-by-toyota
+    verification_url: https://api.lever.co/v0/postings/woven-by-toyota
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: yotta-labs
+    company: "Yotta Labs"
+    provider: ashby
+    board: yotta
+    official_careers_url: https://jobs.ashbyhq.com/yotta
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/yotta
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai]
+    enabled: true
+  - company_id: idme
+    company: "IDMe"
+    provider: greenhouse
+    board: idmeuniversityrecruiting
+    official_careers_url: https://job-boards.greenhouse.io/idmeuniversityrecruiting
+    verification_url: https://boards-api.greenhouse.io/v1/boards/idmeuniversityrecruiting/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied]
+    enabled: true
+  - company_id: affirm
+    company: "Affirm"
+    provider: greenhouse
+    board: affirm
+    official_careers_url: https://job-boards.greenhouse.io/affirm
+    verification_url: https://boards-api.greenhouse.io/v1/boards/affirm/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied]
+    enabled: true

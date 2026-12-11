@@ -1,5 +1,6 @@
 """Synthetic registry fixtures and nationwide search-plan assertions."""
 
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -143,3 +144,11 @@ def test_preview_and_catalog_selection_from_the_normal_cli(tmp_path, capsys, mon
     monkeypatch.setattr(discovery_service, "collect_once", collect)
     assert main(["discovery", "run", *opts]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "success"
+
+
+def test_example_inventory_has_verified_representatives_across_all_four_roles():
+    catalog = load_catalog(Path("docs/examples/discovery-catalog.example.yaml"))
+    report = catalog.preview()
+    assert report["runnable_companies"] >= 200
+    assert len({source.provider for source in catalog.sources if source.to_board()}) >= 3
+    assert all(amount >= 40 for amount in report["runnable_companies_by_family"].values())
