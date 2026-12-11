@@ -1,0 +1,103 @@
+# Phase 1 · Sol 实现计划
+
+本计划对应[规格](phase1-discovery.md)。当前为设计切片 P1.0，运行功能尚待实现。先阅读本规格、[测试矩阵](phase1-discovery.tests.md)、[来源研究](phase1-discovery.sources.md)、CLAUDE.md 与 spec.md。
+
+## 当前代码基线与复用点
+
+基线为 `16ef572`，包含已验证的 Greenhouse 申请题准备与 Windows 局部兼容修复。日常 main 的旧配置与运行数据库另行保留，开发从含此基线及设计提交的分支继续。
+
+| 位置 | 现状 | Phase 1 处理 |
+| --- | --- | --- |
+| discovery.py / boards.py | Greenhouse、Lever、Ashby 严格解析与稳定 ID，Avature 单独实现 | 保留解析器，外包装 FetchResult、能力与完整性，补字段/区域支持时独立测试 |
+| tools.py fetch_boards / boards_status | 后台线程保存在会话内；主要写新岗位 | 提取同一可持久运行服务，覆盖已知岗位变化及无 MCP 常驻运行 |
+| store.py board_snapshots / is_open | 最近快照用于开关判断；搜索来源缺席不会关闭 | 增加 Phase 1 来源生命周期，兼容旧来源，保护已投历史 |
+| applypilot_bridge.py | JobSpy/Workday 接入与同步，对已展示/已有正文标签的更新有限制 | 保留 vendor；在适配层捕捉来源结果、错误、重试、时间语义和新版本 |
+| vendor discovery/jobspy.py | 内部最多三次尝试，位置/标题过滤可能漏岗 | 通过适配边界控制，先测试失败与限流，避免双重重试与静默过滤 |
+| pretag.py / duplicates.py / scoring.py | 已有预标签、去重、确定性评分 | 复用领域入口，新增资格证据与匹配置信状态，禁止重写偏好逻辑 |
+| network_experience.py / network_dreaming.py | 暂停、操作记录、宿主复盘 | scheduler 保留确定性 guard；无人在线不调用宿主复盘 |
+| workspace.py / mcp_server.py | CLI 目前含 init/chrome，MCP 入口已有 | 添加 discovery 子命令，工具元数据与安装包一起验证 |
+| fetch-jobs skill | 一天已抓过会跳过采集 | 迁移为 due-state 检查，标签预算与抓取周期独立 |
+| searches.example.yaml | 演示湾区、Remote，排除 intern，含 google | 为全国 NG + intern 新建正确示例，并检查锁定版本来源能力 |
+
+## 切片顺序与交付
+
+每切片独立分支/worktree，先合成样例与失败测试，再实现。共享 spec 或 Store 变更按顺序集成。一个切片通过验证后立即 commit 并 push 归档，后继分支以已验证前置提交为基线。合入 fork 默认分支遵守正常审阅流程。
+
+| 切片 | 可实际使用的交付 | 主要文件责任 | 必须通过的验收 |
+| --- | --- | --- | --- |
+| P1.0 | 实现规格、来源策略、测试矩阵、Sol 交接 | 本组文档、根规格与开发约定 | 文档引用、需求映射、隐私检查、GitHub 备份 |
+| P1.1 | 单次完整招聘板采集、持久增量和 JSON 清单 | 新 discovery_service.py / discovery_store.py，Store 迁移，CLI，最小 registry | T01–T13、T25、T31；离线完整闭环，再验证少量公开板 |
+| P1.2 | 真实来源注册表与跨站补充发现 | source_catalog.py、适配层、公开清单/示例 | T14–T20、T27、T30；首批 40 家、四方向/实习均有覆盖 |
+| P1.3 | Windows 半小时采集与故障暂停 | discovery_schedule.py、受约束安装脚本、网络适配边界 | T21–T26、T32；睡眠恢复、窗口和并发实测，开始累计 7 天运行证据 |
+| P1.4 | 资格依据、模型分析队列与旧入口兼容 | eligibility.py、既有 pretag/标签入口、tools.py、fetch-jobs | T28–T35；未知不误杀、0-token 无变化、标签与版本一致 |
+| P1.5 | 覆盖报告、discovery-status skill、规模化漏岗核验 | coverage.py、只读 MCP、skill、本地 HTML | T36–T40；扩展公司清单、独立召回审计、7 天记录和最终交接 |
+
+新文件名称是建议实施边界。优先扩展项目已有同职责模块，避免重复 Store 或另建通用框架。P1.2 的单个 ATS 接入可拆为 P1.2a/b，每个都是单独可验证交付。每个切片已经可运行的 JSON/status 入口随实现一起交付，P1.5 聚合展示。
+
+### P1.1 首个最小切片
+
+输入为合成来源清单、既有 boards 配置或已验证少量官方板。输出为新增/变更/待核列表与每源结果 JSON。先只接已支持的完整招聘板。
+
+建议服务契约如下，具体类型使用 Pydantic/现有 Job。
+
+```python
+def collect_once(store, source_specs, settings, *, clock, http_client) -> DiscoveryRun:
+    ...
+
+def ingest_result(store, source_run, fetch_result) -> SourceIngestResult:
+    ...
+
+def discovery_status(store, *, since=None) -> DiscoveryStatus:
+    ...
+```
+
+网络抓取与数据库写入分离。ingest_result 在单一事务内写版本、事件、队列、水位，不调用内部会提前提交的 Store 方法组合出假事务。每次回放相同 source_run/event key 都幂等。启动/失败状态另有独立短事务，崩溃后保留未完成记录。
+
+首个样例至少有首次存量、一个新增、一个正文实质改变、一个格式变化、一个缺失和一源失败。第二次运行无重复新增，第三次重放不多写事件；失效源不会关闭已有职位。跨来源同岗位保留两个出处。
+
+### P1.2 来源接入和覆盖扩展
+
+1. 建立 source inventory 和 12 单元查询矩阵，配置导入保留原文件。
+2. 审核锁定 JobSpy 版本的 supported sites、warnings/errors、分页、时间过滤和职位类型参数；搜索全国及实习样例。
+3. 包装 Workday，核查全分页、详情错误和实际 US 地点，处理共享 worker 全局配置的并发问题。vendor 只改 import。
+4. 加入公开 NG / intern 清单解析和可选搜索 API，进行官网链接解析和新公司发现。
+5. 根据漏岗样本选择至少一种额外重要 ATS/自建站适配。每个新增 provider 必须有 fixture 与一站实际契约验证。
+6. 把 source inventory 的 candidate/verified/unsupported/blocked 分别显示。未成功接入的大企业进入缺口清单，按覆盖价值继续解决。
+
+JobSpy 多查询与 Workday configure 使用全局变量，第一版放在互斥进程/串行来源执行中，直到适配器有经过测试的独立状态。对官方板可使用受限并发。禁止为提升吞吐并发改写全局 vendor 配置。
+
+默认网页搜索 API 适配以 Brave 文档为候选。可工作的已授权聚合搜索保证最小跨公司入口，API key 缺失时显示具体缺口。网站内搜索或在线宿主人工补查可作为有记录的补充，不能记成无人值守已覆盖。购买搜索服务和费用上限由实际配置决定。
+
+### P1.3 安装与启用
+
+任务名包含 workspace 标识，命令指定绝对 Python/配置/数据路径，正确处理空格与中文。脚本支持 preview/install/status/disable，修改仅限自己的任务。后台隐藏窗口；任务状态包含解释器与目标版本，防止代码升级后仍运行旧环境。
+
+定时执行只能进行采集和不依赖用户的准备。每日配置包括 sources、轮询频率、网络/模型预算和时区。安装后立即跑一次可见状态检查，并保存 Windows 下的触发、恢复与禁用证据。授权范围沿用当前用户明确的本地岗位采集要求。
+
+### P1.4 与旧流程衔接
+
+scheduler 把新版本送入 analysis_queue。fetch-jobs 在线消费同一队列，保留 job-tagger 规则和每日预算。未配置自动模型服务时可供用户打开 Codex 后处理。改写今日已抓过的短路条件，同时保持 today/apply-list 入口兼容。
+
+资格判断绑定事实版本和 JD 版本，以原文证据呈现疑点。背景层不直接进入偏好评分。用户修正不自动应用到其他公司或其他题型。T28–T35 尤其覆盖 sponsor 的现在/未来、硕士替代经验、实习返校和 remote 国家。
+
+### P1.5 覆盖验收
+
+报告按 provider、公司、四方向、NG/intern/宽标题、地域和日期窗口提供预期/已执行/成功/完整/截断/阻塞数量。低命中单元仍保留分母。保存每日静态 JSON 与 HTML，未来 Dashboard 可直接读取。
+
+先增加本地只读 status，再接 MCP 和 discovery-status skill。此 skill 可读 coverage 与网络历史，不隐式访问岗位网站，不修改偏好或恢复人工暂停。
+
+## 验证与归档
+
+每个实现切片执行项目要求的 uv sync --locked、ruff check、ruff format --check 和 pytest。目标模块先通过，再执行全量检查。基线 Windows 失败须列出测试 ID、同环境复现与相关切片风险；相关测试失败必须修复，无法解决的标为未完成。合成测试通过、真实来源契约通过和连续业务验收分别记录。
+
+当前 P1.0 仅文档，可检查引用、规格一致性、敏感信息、git diff --check 和现有格式基线；运行完整业务测试留给实现变更及合并准备。禁止把本次文档验证写作功能通过。
+
+每个完成切片保存简洁证据文件，包含日期、分支、提交、改动、测试命令/结果、当前限制和下一切片。代码、规格、决定和合成测试一起提交，commit message 使用英文。
+
+由持有主目录协调锁的会话执行显式 `git push fork <branch>:<branch>` 并验证远端 SHA。推送失败保存待推送 SHA 和原因，正常网络恢复后重试。每个小功能及时备份，跨日未完成工作可用真实进展的 WIP commit 归档并明确状态。
+
+GitHub 贡献图对 fork、作者邮箱和默认分支有独立计入规则。功能分支 push 可核验为仓库活动及备份；贡献图计入取决于 GitHub 规则。若需要独立项目的默认分支贡献，另行采用独立仓库并保留上游许可和来源信息。不会为活动记录制造空提交或修改历史日期。[GitHub 官方说明](https://docs.github.com/en/account-and-profile/how-tos/contribution-settings/troubleshooting-missing-contributions)
+
+## 给 Sol 的起始任务
+
+当前交接先实施 P1.1。设计保存在 fork 的 `codex/phase1-discovery-design` 分支，设计检查见 [P1.0 交付记录](phase1-discovery.review.md)。基于包含本设计提交的 fork 分支创建新 worktree，核查开发锁和现有修改，读取规格及 T01–T13/T25/T31。先做 synthetic fixture 与数据库迁移失败/重放测试，复用 discovery.py，增加可独立运行的采集服务与 CLI。通过后做授权范围内少量官方板读取，保存证据、英文提交、立即推送 fork，更新全量路线图。下一切片从前一切片已验证提交继续。

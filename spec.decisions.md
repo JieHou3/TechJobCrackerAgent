@@ -533,6 +533,8 @@ S1条件采用：锁定MCP0.0.83/Playwright1.56.0先证明精确WS、CDP browser
 
 ## 决定 32（2026-10-23）：GitHub源码双宿主交付替代独立公众产品目标
 
+其中本 fork 的新来源与本地定时采集冻结范围已被 [fork 决定 P1-D1](specs/phase1-discovery.decisions.md)取代。
+
 用户明确改变目标：本轮交付clone后按README配置可在Codex/Claude Code使用的GitHub开源项目，不做独立上市产品；桌面UI、自带runtime、安装器、公网SaaS和原公众发布矩阵不再是当前门槛。协调者批准规格/样例/最小计划后直接实施，无需阶段回复。保留R2/S2所有代码、提交、stash和历史，不整体合并S2；只在新树修源码交付及经main复现的旧host/MCP阻塞。
 
 基础发现推荐与投递额外依赖分开说明；Codex宿主下实际投递仍依赖Claude Code/Chrome/Node。作者决定25仅属于本项目开发及作者会话，新用户在自身宿主明确授权业务，保护公司本人提交确认、隐私和禁止破解验证码等规则不取消。既有local_only不解锁。§9业务标准保留，合成测试不构成真实投递或上市验收。
@@ -662,3 +664,7 @@ S1条件采用：锁定MCP0.0.83/Playwright1.56.0先证明精确WS、CDP browser
 用户选择 location 每个岗位只算一次，取得分最高的那个地点：最后只会去其中一个地方，岗位值多少看最好的地点，也不再受列出多少城市、哪些城市并进地区 key 的影响。只看能去的地点：有 location 的 require 时，不满足 require 的地点不算；能去但没有软等级条目的地点记 0 分，中性城市因此比回避城市好。没选只在有条目的地点里取最高：多列一个回避城市，仍会把本来中性的岗位拉低；也没选取平均，列了回避城市的岗位同样会被拉低。
 
 require 和 exclude 的判断不变。label 本身不变，之后的回放和一致率按新算法计算。以地点为条件的 exception 仍按整个岗位判断，挂在国家条目上时会作用到落在该条目上的每个地点；这是原有行为，这次不改。
+
+## Fork 决定 P1-D1 / P1-D6（2026-12-10）· Phase 1 与逐切片归档
+
+用户要求先交付 Phase 1 的具体实现和测试方案，随后由 Sol 编写代码，强调广覆盖，并要求每次小功能及时推送 GitHub。采用 [Phase 1 规格](specs/phase1-discovery.md)、[切片计划](specs/phase1-discovery.plan.md)和[模块决定](specs/phase1-discovery.decisions.md)。本 fork 的公开来源、增量采集、资格证据与本地定时准备进入当前路线；设计与运行实现状态分别记录。主目录持锁协调者在每个已验证 commit 后推送 fork 功能分支并验证 SHA，合并仍按正常审阅流程。GitHub 的 fork 贡献图规则独立说明。
