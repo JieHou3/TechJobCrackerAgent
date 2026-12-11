@@ -1,0 +1,16 @@
+{
+  "observations": [
+    {
+      "url": "https://careers.example/jobs/123",
+      "company": "Synthetic Example",
+      "role_family": "data_platform",
+      "stream": "new_grad",
+      "source": "Synthetic independent search handoff",
+      "source_kind": "custom",
+      "observed_at": "2026-12-11T18:00:00Z",
+      "verified_open": null,
+      "in_scope": null,
+      "evidence": "Synthetic pending observation. Keep null until independently checked."
+    }
+  ]
+}

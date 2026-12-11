@@ -161,6 +161,8 @@ def main(argv=None) -> int:
     coverage.add_argument("--catalog")
     coverage.add_argument("--day", help="date in the configured timezone (YYYY-MM-DD)")
     coverage.add_argument("--format", choices=("json", "html"), default="json")
+    audit = operations.add_parser("audit", help="compare independent holdout observations with official records")
+    audit.add_argument("--file", required=True, help="local JSON holdout within the configured data directory")
     for command in (
         run,
         status,
@@ -174,6 +176,7 @@ def main(argv=None) -> int:
         schedule,
         eligibility,
         coverage,
+        audit,
     ):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument("--config")
@@ -210,6 +213,11 @@ def main(argv=None) -> int:
                     else read_curated(settings, args.source, args.limit)
                 )
                 print(json.dumps(report))
+                return 0
+            if args.operation == "audit":
+                from .discovery_audit import read_audit
+
+                print(json.dumps(read_audit(settings, args.file)))
                 return 0
             if args.operation == "coverage":
                 from datetime import date
