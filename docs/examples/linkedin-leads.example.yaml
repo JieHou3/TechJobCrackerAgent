@@ -1,0 +1,16 @@
+# Synthetic form for links or information you have already reviewed.
+# Keep your real copy in the local data directory.
+observations:
+  - url: https://www.linkedin.com/jobs/view/1234567890
+    channel: manual
+    query_cell: ai.intern
+  - url: https://www.linkedin.com/jobs/view/1234567891
+    channel: provided_alert
+    query_cell: data_platform.new_grad
+    observed_at: "2026-01-05T10:00:00-08:00"
+    source_reported_at: "2026-01-04"
+    official_url: https://careers.example/jobs/synthetic-1234567891
+checks:
+  - query_cell: industrial.broad
+    checked_at: "2026-01-05T10:15:00-08:00"
+    observed_results: 0

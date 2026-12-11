@@ -332,8 +332,12 @@ class Store:
             )
 
     def is_open(self, job: Job) -> bool:
-        """Board jobs are open while their board's latest fetch lists them; other sources stay open
-        (search results are not complete listings, so absence says nothing)."""
+        """Use incremental lifecycle where observed, and fall back to the existing source rules."""
+        from .discovery_store import observed_open
+
+        phase1 = observed_open(self.db, job.id)
+        if phase1 is not None:
+            return phase1
         if job.source not in BOARD_SOURCES:
             return True
         row = self.db.execute(

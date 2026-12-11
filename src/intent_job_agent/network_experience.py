@@ -17,8 +17,9 @@ import httpx
 import yaml
 
 from .domain import InvariantError
+from .resources import default_config
 
-POLICY = Path(__file__).resolve().parents[2] / "configs/network-experience.yaml"
+POLICY = default_config().with_name("network-experience.yaml")
 PENDING = ContextVar("network_pending", default=None)
 ACTIVE = ContextVar("network_guard", default=None)
 RESULTS = {"success", "transient", "rate_limit", "captcha", "login", "account_locked", "unknown", "interrupted"}
@@ -83,9 +84,9 @@ class Guard:
         self.prune()
 
     @classmethod
-    def local(cls, data_dir):
+    def local(cls, data_dir, *, clock=time.time):
         policy = yaml.safe_load(POLICY.read_text())
-        return cls(Path(data_dir) / policy["file"])
+        return cls(Path(data_dir) / policy["file"], clock=clock)
 
     @contextmanager
     def db(self):
@@ -232,16 +233,35 @@ class Guard:
             )
 
 
-def request(client, url, **kwargs):
+def _fetch_response(client, url, method, max_bytes, kwargs):
+    if max_bytes is None:
+        return client.get(url, **kwargs) if method == "GET" else client.request(method, url, **kwargs)
+    with client.stream(method, url, **kwargs) as response:
+        body = bytearray()
+        if response.is_success:
+            for chunk in response.iter_bytes(chunk_size=65536):
+                body.extend(chunk)
+                if len(body) > max_bytes:
+                    raise ValueError("Public response exceeds its byte budget")
+        headers = {key: value for key, value in response.headers.items() if key != "content-encoding"}
+        return httpx.Response(response.status_code, headers=headers, content=bytes(body), request=response.request)
+
+
+FETCH_PREFLIGHT = ContextVar("discovery_fetch_preflight", default=None)
+
+
+def request(client, url, *, method="GET", max_bytes=None, **kwargs):
+    if preflight := FETCH_PREFLIGHT.get():
+        preflight(urlsplit(url).hostname)
     guard = ACTIVE.get()
     if guard is None:
-        return client.get(url, **kwargs)
+        return _fetch_response(client, url, method, max_bytes, kwargs)
     if PENDING.get():
         guard.finish(PENDING.get(), "success")
         PENDING.set(None)
     a = guard.begin(url, "fetch")
     try:
-        response = client.get(url, **kwargs)
+        response = _fetch_response(client, url, method, max_bytes, kwargs)
     except httpx.TransportError as error:
         from .network_dreaming import observe
 

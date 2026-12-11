@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -120,7 +121,7 @@ def resolve_settings(*, config: str | None = None, workspace: str | None = None)
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Internal prerelease: workspace initialization and your own Chrome")
+    parser = argparse.ArgumentParser(description="TechJobCrackerAgent workspace and job discovery")
     sub = parser.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init")
     init.add_argument("--workspace")
@@ -128,6 +129,36 @@ def main(argv=None) -> int:
     paths = chrome.add_mutually_exclusive_group()
     paths.add_argument("--config")
     paths.add_argument("--workspace")
+    discovery = sub.add_parser("discovery", help="collect public job boards or read persisted results")
+    operations = discovery.add_subparsers(dest="operation", required=True)
+    run = operations.add_parser("run", help="perform one collection pass")
+    status = operations.add_parser("status", help="read the latest or specified run without network access")
+    plan = operations.add_parser("plan", help="preview public source inventory and nationwide searches")
+    for command in (run, plan):
+        command.add_argument("--catalog", help="source catalog YAML within the configured data directory")
+    imports = operations.add_parser("import-linkedin", help="import a local file of LinkedIn posting links or alerts")
+    imports.add_argument("--file", required=True, help="TXT, YAML or JSON within the configured data directory")
+    leads = operations.add_parser("leads", help="read supplemental leads and query observations without network access")
+    leads.add_argument("--limit", type=int, default=250)
+    curated_import = operations.add_parser("import-curated", help="import a local public new-grad or internship list")
+    curated_import.add_argument("--file", required=True, help="listings.json within the configured data directory")
+    curated_import.add_argument("--revision", required=True, help="full Git commit SHA of the snapshot")
+    curated_import.add_argument("--source", required=True, choices=("new-grad", "internship"))
+    curated = operations.add_parser("curated", help="read the latest imported public new-grad and internship leads")
+    curated.add_argument("--source", choices=("new-grad", "internship"))
+    curated.add_argument("--limit", type=int, default=250)
+    tick = operations.add_parser("tick", help="run the latest due public discovery slot")
+    tick.add_argument("--catalog", help="source catalog YAML within the configured data directory")
+    tick.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
+    schedule = operations.add_parser("schedule", help="manage local Windows discovery scheduling")
+    schedule.add_argument("action", choices=("preview", "install", "status", "disable"))
+    schedule.add_argument("--catalog", help="source catalog YAML within the configured data directory")
+    ticks = operations.add_parser("ticks", help="view recent local discovery slots")
+    for command in (run, status, plan, imports, leads, curated_import, curated, tick, ticks, schedule):
+        selection = command.add_mutually_exclusive_group()
+        selection.add_argument("--config")
+        selection.add_argument("--workspace")
+    status.add_argument("--run-id", type=int)
     args = parser.parse_args(argv)
     try:
         if args.command == "chrome":
@@ -136,8 +167,60 @@ def main(argv=None) -> int:
             binding = browser_session.open_instance(resolve_settings(config=args.config, workspace=args.workspace))
             print(f"Chrome: {binding.profile}")
             return 0
+        if args.command == "discovery":
+            from .discovery_service import preview_plan, read_status, run_configured
+
+            settings = resolve_settings(config=args.config, workspace=args.workspace)
+            if args.operation in {"import-linkedin", "leads"}:
+                from .discovery_leads import import_configured, read_leads
+
+                report = (
+                    import_configured(settings, args.file)
+                    if args.operation == "import-linkedin"
+                    else read_leads(settings, args.limit)
+                )
+                print(json.dumps(report))
+                return 0
+            if args.operation in {"import-curated", "curated"}:
+                from .discovery_curated import import_configured, read_curated
+
+                report = (
+                    import_configured(settings, args.source, args.revision, args.file)
+                    if args.operation == "import-curated"
+                    else read_curated(settings, args.source, args.limit)
+                )
+                print(json.dumps(report))
+                return 0
+            if args.operation == "schedule":
+                from .discovery_windows_task import manage
+
+                config = args.config or str(Path(args.workspace or default_workspace()) / "settings.yaml")
+                print(json.dumps(manage(settings, args.action, config=config, catalog=args.catalog)))
+                return 0
+            if args.operation in {"tick", "ticks"}:
+                from .discovery_schedule import read_ticks, run_configured_tick
+
+                if args.operation == "ticks":
+                    print(json.dumps(read_ticks(settings)))
+                    return 0
+                if args.scheduled:
+                    from .discovery_schedule import logged_tick
+
+                    return logged_tick(settings, args.catalog)
+                report = run_configured_tick(settings, args.catalog)
+                print(json.dumps(report))
+                return {"partial": 3, "failed": 4}.get(report["status"], 0)
+            if args.operation == "run":
+                report = run_configured(settings, args.catalog)
+                print(json.dumps(report))
+                return {"partial": 3, "failed": 4}.get(report["status"], 0)
+            if args.operation == "plan":
+                print(json.dumps(preview_plan(settings, args.catalog)))
+                return 0
+            print(json.dumps(read_status(settings, args.run_id)))
+            return 0
         root = initialize(args.workspace)
-    except (InvariantError, OSError) as error:
+    except (InvariantError, OSError, sqlite3.Error, ValidationError, yaml.YAMLError) as error:
         print(str(error), file=sys.stderr)
         return 2
     print(

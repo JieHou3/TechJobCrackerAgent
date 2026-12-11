@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class _Section(BaseModel):
@@ -34,7 +34,29 @@ class AvatureDiscovery(_Section):
     max_pages: int
 
 
+class DiscoverySchedule(_Section):
+    timezone: str = "America/Los_Angeles"
+    start_hour: int = Field(default=8, ge=0, le=23)
+    end_hour: int = Field(default=20, ge=0, le=23)
+    default_interval_minutes: int = Field(default=120, ge=30, le=1440)
+    budget_seconds: int = Field(default=1200, ge=10, le=1200)
+    host_gap_seconds: float = Field(default=2, ge=0, le=60)
+
+    @model_validator(mode="after")
+    def valid_window(self):
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(self.timezone)
+        except ZoneInfoNotFoundError as error:
+            raise ValueError("Discovery schedule requires a valid IANA timezone") from error
+        if self.start_hour > self.end_hour:
+            raise ValueError("Discovery schedule cannot cross midnight")
+        return self
+
+
 class Discovery(_Section):
+    schedule: DiscoverySchedule = Field(default_factory=DiscoverySchedule)
     timeout_seconds: float
     boards_file: str
     untagged_batch: int
@@ -44,6 +66,11 @@ class Discovery(_Section):
     proxy_env: str
     show_browser_window: bool = False  # smartextract's second read of a thin page; True: a visible window
     avature: AvatureDiscovery
+    missing_grace_minutes: int = Field(default=30, ge=30)
+    incremental_detail_limit: int = Field(default=10, ge=0, le=100)
+    incremental_lever_max_pages: int = Field(default=50, ge=1, le=100)
+    incremental_workday_max_pages: int = Field(default=100, ge=1, le=250)
+    incremental_workday_delay_seconds: float = Field(default=0.5, ge=0, le=10)
 
 
 class Tagging(_Section):

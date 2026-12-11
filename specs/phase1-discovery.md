@@ -51,15 +51,21 @@ SmartRecruiters、iCIMS、SuccessFactors、Oracle、公司自建站的支持按�
 
 旧示例里的湾区限定和 intern 排除不能进入全国 NG + intern 示例。相关词命中正文时不直接代表岗位职级，例如“向 senior engineer 汇报”。不以公司名称、毕业年份缺失或 sponsorship 未说明作为采集排除条件。
 
+Workday 单次采集接受已核验的雇主站点，通过公开 CXS 分页获取列表。校验每页进度、岗位唯一性及总数，列表不完整时保留上轮完整水位。详情共用独立采集预算，职位的相对发布日期保留为来源原文。遇到 HTTP 429 时沿用来源冷却。
+
 ### 2.3 LinkedIn Jobs 补充来源
 
 用 12 个核心搜索单元生成可人工打开的搜索清单。界面给出职位名称或关键词、United States 与 Date posted → Past 24 hours，保留全部工作方式。标题宽搜与应届、实习分开。初级筛选作为可选快捷项，避免漏掉未标经验级别的岗位。
 
 支持本人查看 LinkedIn 原生 Job Alerts、手动导入岗位链接，以及可选的提醒邮件导入。邮件导入仅在本人明确授权邮件读取范围后启用，也可接收本人提供的提醒内容。程序提取岗位 ID、链接和提醒来源。导入无需对 LinkedIn 网站发起请求，自动核验仅访问已验证的雇主或 ATS 入口。用户打开站内链接的操作留给本人。LinkedIn 网站的定时执行在默认抓取配置中停用，自动接入须有平台允许的接口和授权。旧配置的兼容迁移预览显示该渠道当前的可用方式。
 
+discovery import-linkedin 接收本地 TXT 链接清单或 YAML/JSON 观察。随观察可保存本人确认的搜索单元、资料记载的日期和候选官网链接。导入仅保存非个人的结构化字段并移除 LinkedIn 跟踪参数。人工查询可登记零结果。discovery leads 展示人工、提醒和官网核实覆盖。
+
 同一 LinkedIn job ID 重复导入只更新观察；取得足够官网证据后合并出处。只收到 LinkedIn 链接时保留为待核线索，展示原链接。24 小时是平台筛选范围，提醒到达时间作为观测时间。保留官网发布时间、首次发现和复核时间分字段。
 
 报告展示已配置查询、人工核验或收到提醒的覆盖单元、LinkedIn 独有的官网已核实岗位、重复和待核数量。手工检查与邮件提醒的频率分别展示。使用 LinkedIn 线索做独立抽样审计时，留出样本在评估前不进入导入队列。
+
+应届与实习专题使用 discovery import-curated 导入 Simplify 两个公开 GitHub 清单的本地 listings.json。导入记录来源、提交 SHA、文件摘要和观察时间，只保留来源公开且活跃的条目。来源填报的发布时间、地点、实习季节和担保标记各自保留。discovery curated 显示各来源最近导入的版本。只有匹配本地招聘板已记录的唯一官网 URL 才标为已核实，线索出现、消失、重复导入和来源标记均不改变官网岗位状态或资格。
 
 ### 2.4 注册表和配置
 
@@ -68,6 +74,8 @@ SmartRecruiters、iCIMS、SuccessFactors、Oracle、公司自建站的支持按�
 `SourceSpec` 至少包含 source_key、provider、company_id、official_careers_url、board/tenant、region、verification_url、verified_at、verification_status、coverage_kind、role_families、priority、interval、timeout、page/request limits、enabled 和 access_notes。provider/tenant/region 构成稳定来源键，URL 变更保留历史。来源能力另记录分页、时间筛选、全国范围、ETag/Last-Modified、发布日期含义和正文可用性。
 
 导入已有 `boards.yaml`、`searches.yaml`、`employers.yaml` 时生成兼容映射和预览，保留用户配置原文件。新 source 参数不能静默传给只接受旧 BoardSpec 的接口。查询配置和意图层分别管理，避免重新校准改变采集范围。
+
+单次采集可用 --catalog 选择位于本地数据目录的来源清单。采集接收已验证、已启用且适配器可运行的来源。legacy boards.yaml 对同一招聘板的公司名和过滤条件优先，预览列出重叠项和待核来源。discovery plan 生成 12 个全国搜索单元、LinkedIn 人工搜索链接和可供补查的 50 州及 DC 配置。预览不请求网站，不写数据库，不把搜索计划记为已执行覆盖。
 
 ## 3. 数据与增量契约
 
@@ -81,6 +89,7 @@ SmartRecruiters、iCIMS、SuccessFactors、Oracle、公司自建站的支持按�
 | discovery_runs | run_id、触发类型、计划时隙、开始/结束、配置版本、状态、计数、错误码 |
 | discovery_source_runs | run_id + source_key 唯一、页数、截断、complete、错误、下次可重试时间 |
 | job_observations | source_key + source_post_id、原始链接、关联 job_id、首次/最近观察、原始时间与语义、最新版本 |
+| discovery_job_links | 来源范围、来源岗位 ID、规范化岗位链接、关联旧 ID，保留历史别名 |
 | job_versions | observation_id + content_hash 唯一、规范化正文和结构化字段、观察时间、上一个版本 |
 | discovery_events | 稳定 event_id、job_id、版本、事件种类、来源运行、资格/分析状态 |
 | analysis_queue | job_id + version_hash + analyzer_version 唯一、状态、lease、尝试次数 |
@@ -90,7 +99,7 @@ SmartRecruiters、iCIMS、SuccessFactors、Oracle、公司自建站的支持按�
 
 ### 3.1 每次抓取
 
-1. 通过持久 lease 获取运行和来源执行权，读取网络暂停状态。
+1. 记录运行和来源开始并读取网络暂停状态。单次采集按运行号防止晚到快照覆盖更新水位。定时执行通过持久 lease 获取运行和来源执行权。
 2. 在数据库事务外抓取、分页与解析，记录结果完整性。统一 `FetchResult` 包含 jobs、complete、coverage_kind、pages、next_cursor、warnings、error、time_metadata。
 3. 规范化后比较版本。单个来源的一次结果在一个事务中保存观察、版本、事件、队列和成功水位。
 4. 事务成功才推进该来源水位。失败保留旧完整结果，来源失败独立记录，其他来源继续。
@@ -122,6 +131,10 @@ SmartRecruiters、iCIMS、SuccessFactors、Oracle、公司自建站的支持按�
 默认时区 `America/Los_Angeles`，业务窗口每天 08:00 至 20:00，包含两端的 25 个半小时时隙。内部时间存 UTC，显示按配置时区，Windows 依赖 tzdata。
 
 Windows 任务计划程序用每 30 分钟的轻量 tick 加登录/唤醒后的补查入口，Python 用指定时区判定业务时隙。窗口外 tick 直接结束。StartWhenAvailable 和登录补查均经过同一 lease 与时隙去重。默认不唤醒电脑。恢复后对到期来源补查一次，保留缺口，避免重放所有错过轮次。进程退出后依赖持久状态恢复。
+
+P1.3b 提供 Windows 任务预览、注册、状态和禁用。按 SQLite 的绝对路径生成唯一任务名，另用任务内标识确认归属；路径、解释器和版本指纹在预览与状态中可核查。以当前登录用户运行、不存密码、不弹窗。每半小时触发一次，另支持该用户登录时补查，共用逻辑时隙去重。
+
+P1.3a 以单写者串行运行。CLI 单次采集和定时 tick 使用同一个由操作系统释放的工作区锁。时隙、错过时隙数量、来源到期和预算延后写入 SQLite。旧配置默认每 120 分钟，来源清单逐站控制频率。每轮按最早到期、再按优先级执行；HTTP 层沿用既有站点暂停和 429 冷却。经过预算后不再开始网络请求，记录未完成的快照。
 
 初始配置建议为全局并发 4、每主机并发 1、同主机请求间隔至少 2 秒、单请求超时 30 秒、单轮预算 20 分钟。站点限制更严格时优先采用。轮询按 due_at 与优先级公平轮换，低优先级来源也有最大等待时间。预算不足将剩余来源记为 deferred，并暴露实际延迟。
 

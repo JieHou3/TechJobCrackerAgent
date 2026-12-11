@@ -116,6 +116,19 @@ Avature 没有跨公司的搜索入口，可以对 agent 说"帮我找用 Avatur
 - 没有自己的 `employers.yaml`、`sites.yaml` 时使用 ApplyPilot 自带的列表（以加拿大雇主和站点为主）；
   只想搜美国岗位的话，可以写 `employers: {}` 和 `sites: []` 把它们关掉。
 
+### Windows 定时采集
+
+使用启用了公开招聘板采集的配置。复制已验证的招聘板清单到配置的本地数据目录，或直接使用已有的 boards.yaml。下例的配置路径必须指向允许公开采集的 YAML。
+
+~~~powershell
+uv run intent-job-agent discovery schedule preview --config PATH --catalog discovery-catalog.yaml
+uv run intent-job-agent discovery schedule install --config PATH --catalog discovery-catalog.yaml
+uv run intent-job-agent discovery schedule status --config PATH
+uv run intent-job-agent discovery schedule disable --config PATH
+~~~
+
+默认按太平洋时间 08:00–20:00 检查到期来源。需要保持 Windows 用户登录。任务不唤醒电脑，重新登录或从睡眠恢复时只补查一次。任务状态显示实际绑定的 Python 和代码指纹；移动环境或升级代码后，重新运行安装命令更新任务绑定。数据库旁的 discovery-last-tick 日志保留最近一次执行状态。此任务只读取公开招聘板，模型分析及投递由另外的入口处理。
+
 ## 投递
 
 借用 [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot) 的投递流程：每个岗位由一个 Claude Code 在 Chrome 里填表、上传简历和求职信。
@@ -194,7 +207,20 @@ Avature 没有跨公司的搜索入口，可以对 agent 说"帮我找用 Avatur
 
 在宿主里说 `/resume-tailor <岗位编号>`（Codex 是 `$resume-tailor`），或贴一段 JD 加一个英文短名。第一次评价前会跑一次隔离探测，确认评价进程读不到你的 CLAUDE.md、memory 和别的文件；Claude Code 自己注入的账号邮箱是已知例外。Codex 作评价进程目前隔离不了，`host: auto` 只会用 Claude。
 
-### 投递和日常浏览共用一个 Chrome（可选）
+#### Windows 定时采集
+
+使用启用了公开招聘板采集的配置。复制已验证的招聘板清单到配置的本地数据目录，或直接使用已有的 boards.yaml。下例的配置路径必须指向允许公开采集的 YAML。
+
+~~~powershell
+uv run intent-job-agent discovery schedule preview --config PATH --catalog discovery-catalog.yaml
+uv run intent-job-agent discovery schedule install --config PATH --catalog discovery-catalog.yaml
+uv run intent-job-agent discovery schedule status --config PATH
+uv run intent-job-agent discovery schedule disable --config PATH
+~~~
+
+默认按太平洋时间 08:00–20:00 检查到期来源。需要保持 Windows 用户登录。任务不唤醒电脑，重新登录或从睡眠恢复时只补查一次。任务状态显示实际绑定的 Python 和代码指纹；移动环境或升级代码后，重新运行安装命令更新任务绑定。数据库旁的 discovery-last-tick 日志保留最近一次执行状态。此任务只读取公开招聘板，模型分析及投递由另外的入口处理。
+
+## 投递和日常浏览共用一个 Chrome（可选）
 
 Chrome 不允许自动化工具接入默认数据目录里的日常 Chrome，所以把求职用的那个账号放进一个单独的数据目录，以后这个账号就用它浏览。投递接入的就是这一个实例，你在里面登录过的招聘网站、Google 账号、LinkedIn 都直接可用。网站看到的是一个长期使用、有历史记录的正常浏览器，验证码通常会少一些，但不保证没有；遇到时照常停下等你处理，系统不破解验证码，也不加任何伪装检测的参数。
 
@@ -260,6 +286,6 @@ uv run python -m pytest -q
 
 上述源码流程使用显式 `--config configs/default.yaml`。保留的 `intent-job-agent init --workspace /absolute/path` 会创建 **local-only** 工作区：可检查本地状态，但服务端拒绝抓取、模型外发、浏览器、邮件、投递和业务写入。它不是新用户必须做的初始化步骤，也不能通过改 review_first 解锁。不要让显式 legacy 配置指向这种标记工作区。
 
-CI 的 wheel/sdist 测试不是面向用户的安装器或下载发行。开发者可运行 `uv run python scripts/check_package.py` 核对包资源和离线协议；资源唯一源仍是 configs/default.yaml 与 .claude/skills/cover-letter。修改资源后用 `uv run`/`uv sync` 刷新并重启常驻进程，不使用源码父目录回落。详见[工作区契约](../specs/public-release.md)。
+CI 的 wheel/sdist 测试不是面向用户的安装器或下载发行。开发者可运行 `uv run python scripts/check_package.py` 核对包资源和离线协议；资源唯一源仍是 configs/default.yaml、configs/network-experience.yaml 与 .claude/skills/cover-letter。修改资源后用 `uv run`/`uv sync` 刷新并重启常驻进程，不使用源码父目录回落。详见[工作区契约](../specs/public-release.md)。
 
 在专用、干净且没有 data/local 的临时 clone 中，可运行 `uv run python scripts/check_host_checkout.py` 验证两份宿主命令与合成初始化；该命令会创建合成 data/local，不应在个人日常库运行。这只验证协议，不会启动模型或访问业务网站。

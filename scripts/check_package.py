@@ -29,6 +29,8 @@ from mcp.client.stdio import stdio_client
 base = Path.cwd()
 assert Path(intent_job_agent.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
 assert default_config().is_file()
+from intent_job_agent.network_experience import POLICY
+assert POLICY.is_file() and POLICY.is_relative_to(Path(sys.prefix))
 assert (letter_skill() / 'references/structure.md').is_file()
 a, b = base / 'workspace-a', base / 'workspace-b'
 console_dir = Path(sys.prefix) / ('Scripts' if os.name == 'nt' else 'bin')
@@ -167,7 +169,10 @@ def main():
         rebuilt = root / "rebuilt"
         run(["uv", "build", "--wheel", "--out-dir", rebuilt], unpacked, env)
         second = next(rebuilt.glob("*.whl"))
-        expected = {"intent_job_agent_data/default.yaml": source / "configs/default.yaml"}
+        expected = {
+            "intent_job_agent_data/default.yaml": source / "configs/default.yaml",
+            "intent_job_agent_data/network-experience.yaml": source / "configs/network-experience.yaml",
+        }
         for file in (source / ".claude/skills/cover-letter").rglob("*.md"):
             name = file.relative_to(source / ".claude/skills/cover-letter").as_posix()
             expected[f"intent_job_agent_data/cover-letter/{name}"] = file

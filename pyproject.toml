@@ -45,12 +45,13 @@ packages = ["src/intent_job_agent"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "configs/default.yaml" = "intent_job_agent_data/default.yaml"
+"configs/network-experience.yaml" = "intent_job_agent_data/network-experience.yaml"
 ".claude/skills/cover-letter" = "intent_job_agent_data/cover-letter"
 
 [tool.hatch.build.targets.sdist]
 exclude = ["/scripts/ci_browser_userns.py"]
-only-include = ["src", "tests", "configs/default.yaml", ".claude/skills/cover-letter", "pyproject.toml", "uv.lock", "LICENSE", "NOTICE.md", "README.md", "scripts"]
+only-include = ["src", "tests", "configs/default.yaml", "configs/network-experience.yaml", ".claude/skills/cover-letter", "pyproject.toml", "uv.lock", "LICENSE", "NOTICE.md", "README.md", "scripts"]
 
 [tool.uv]
 # These replace uv defaults; preserve project/build inputs and track the unique resource sources.
-cache-keys = [{ file = "pyproject.toml" }, { file = "setup.py" }, { file = "setup.cfg" }, { dir = "src" }, { file = "configs/default.yaml" }, { file = ".claude/skills/cover-letter/**/*" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "setup.py" }, { file = "setup.cfg" }, { dir = "src" }, { file = "configs/default.yaml" }, { file = "configs/network-experience.yaml" }, { file = ".claude/skills/cover-letter/**/*" }]

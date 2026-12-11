@@ -1,0 +1,490 @@
+# Public board inventory validated on 2026-12-11. Role families describe intended search scope.
+# Copy into your local data directory and opt in with discovery --catalog.
+version: 1
+sources:
+  - company_id: figma
+    company: "Figma"
+    provider: greenhouse
+    board: figma
+    official_careers_url: https://job-boards.greenhouse.io/figma
+    verification_url: https://boards-api.greenhouse.io/v1/boards/figma/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, data_platform]
+    enabled: true
+  - company_id: palantir
+    company: "Palantir"
+    provider: lever
+    board: palantir
+    official_careers_url: https://jobs.lever.co/palantir
+    verification_url: https://api.lever.co/v0/postings/palantir
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: openai
+    company: "OpenAI"
+    provider: ashby
+    board: openai
+    official_careers_url: https://jobs.ashbyhq.com/openai
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/openai
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: anthropic
+    company: "Anthropic"
+    provider: greenhouse
+    board: anthropic
+    official_careers_url: https://job-boards.greenhouse.io/anthropic
+    verification_url: https://boards-api.greenhouse.io/v1/boards/anthropic/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: scaleai
+    company: "Scale AI"
+    provider: greenhouse
+    board: scaleai
+    official_careers_url: https://job-boards.greenhouse.io/scaleai
+    verification_url: https://boards-api.greenhouse.io/v1/boards/scaleai/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: databricks
+    company: "Databricks"
+    provider: greenhouse
+    board: databricks
+    official_careers_url: https://job-boards.greenhouse.io/databricks
+    verification_url: https://boards-api.greenhouse.io/v1/boards/databricks/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: mongodb
+    company: "MongoDB"
+    provider: greenhouse
+    board: mongodb
+    official_careers_url: https://job-boards.greenhouse.io/mongodb
+    verification_url: https://boards-api.greenhouse.io/v1/boards/mongodb/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, data_platform]
+    enabled: true
+  - company_id: datadog
+    company: "Datadog"
+    provider: greenhouse
+    board: datadog
+    official_careers_url: https://job-boards.greenhouse.io/datadog
+    verification_url: https://boards-api.greenhouse.io/v1/boards/datadog/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, data_platform]
+    enabled: true
+  - company_id: cloudflare
+    company: "Cloudflare"
+    provider: greenhouse
+    board: cloudflare
+    official_careers_url: https://job-boards.greenhouse.io/cloudflare
+    verification_url: https://boards-api.greenhouse.io/v1/boards/cloudflare/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, data_platform]
+    enabled: true
+  - company_id: grafanalabs
+    company: "Grafana Labs"
+    provider: greenhouse
+    board: grafanalabs
+    official_careers_url: https://job-boards.greenhouse.io/grafanalabs
+    verification_url: https://boards-api.greenhouse.io/v1/boards/grafanalabs/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [data_platform]
+    enabled: true
+  - company_id: elastic
+    company: "Elastic"
+    provider: greenhouse
+    board: elastic
+    official_careers_url: https://job-boards.greenhouse.io/elastic
+    verification_url: https://boards-api.greenhouse.io/v1/boards/elastic/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, data_platform]
+    enabled: true
+  - company_id: reddit
+    company: "Reddit"
+    provider: greenhouse
+    board: reddit
+    official_careers_url: https://job-boards.greenhouse.io/reddit
+    verification_url: https://boards-api.greenhouse.io/v1/boards/reddit/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: pinterest
+    company: "Pinterest"
+    provider: greenhouse
+    board: pinterest
+    official_careers_url: https://job-boards.greenhouse.io/pinterest
+    verification_url: https://boards-api.greenhouse.io/v1/boards/pinterest/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: stripe
+    company: "Stripe"
+    provider: greenhouse
+    board: stripe
+    official_careers_url: https://job-boards.greenhouse.io/stripe
+    verification_url: https://boards-api.greenhouse.io/v1/boards/stripe/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied, data_platform]
+    enabled: true
+  - company_id: robinhood
+    company: "Robinhood"
+    provider: greenhouse
+    board: robinhood
+    official_careers_url: https://job-boards.greenhouse.io/robinhood
+    verification_url: https://boards-api.greenhouse.io/v1/boards/robinhood/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied, data_platform]
+    enabled: true
+  - company_id: coinbase
+    company: "Coinbase"
+    provider: greenhouse
+    board: coinbase
+    official_careers_url: https://job-boards.greenhouse.io/coinbase
+    verification_url: https://boards-api.greenhouse.io/v1/boards/coinbase/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: airbnb
+    company: "Airbnb"
+    provider: greenhouse
+    board: airbnb
+    official_careers_url: https://job-boards.greenhouse.io/airbnb
+    verification_url: https://boards-api.greenhouse.io/v1/boards/airbnb/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: doordashusa
+    company: "DoorDash"
+    provider: greenhouse
+    board: doordashusa
+    official_careers_url: https://job-boards.greenhouse.io/doordashusa
+    verification_url: https://boards-api.greenhouse.io/v1/boards/doordashusa/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: instacart
+    company: "Instacart"
+    provider: greenhouse
+    board: instacart
+    official_careers_url: https://job-boards.greenhouse.io/instacart
+    verification_url: https://boards-api.greenhouse.io/v1/boards/instacart/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: dropbox
+    company: "Dropbox"
+    provider: greenhouse
+    board: dropbox
+    official_careers_url: https://job-boards.greenhouse.io/dropbox
+    verification_url: https://boards-api.greenhouse.io/v1/boards/dropbox/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: chime
+    company: "Chime"
+    provider: greenhouse
+    board: chime
+    official_careers_url: https://job-boards.greenhouse.io/chime
+    verification_url: https://boards-api.greenhouse.io/v1/boards/chime/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [applied, data_platform]
+    enabled: true
+  - company_id: duolingo
+    company: "Duolingo"
+    provider: greenhouse
+    board: duolingo
+    official_careers_url: https://job-boards.greenhouse.io/duolingo
+    verification_url: https://boards-api.greenhouse.io/v1/boards/duolingo/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: waymo
+    company: "Waymo"
+    provider: greenhouse
+    board: waymo
+    official_careers_url: https://job-boards.greenhouse.io/waymo
+    verification_url: https://boards-api.greenhouse.io/v1/boards/waymo/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, industrial, data_platform]
+    enabled: true
+  - company_id: zoox
+    company: "Zoox"
+    provider: lever
+    board: zoox
+    official_careers_url: https://jobs.lever.co/zoox
+    verification_url: https://api.lever.co/v0/postings/zoox
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, industrial, data_platform]
+    enabled: true
+  - company_id: astranis
+    company: "Astranis"
+    provider: greenhouse
+    board: astranis
+    official_careers_url: https://job-boards.greenhouse.io/astranis
+    verification_url: https://boards-api.greenhouse.io/v1/boards/astranis/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial, data_platform]
+    enabled: true
+  - company_id: relativity
+    company: "Relativity Space"
+    provider: greenhouse
+    board: relativity
+    official_careers_url: https://job-boards.greenhouse.io/relativity
+    verification_url: https://boards-api.greenhouse.io/v1/boards/relativity/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial, data_platform]
+    enabled: true
+  - company_id: rocketlab
+    company: "Rocket Lab"
+    provider: greenhouse
+    board: rocketlab
+    official_careers_url: https://job-boards.greenhouse.io/rocketlab
+    verification_url: https://boards-api.greenhouse.io/v1/boards/rocketlab/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial, data_platform]
+    enabled: true
+  - company_id: archer
+    company: "Archer Aviation"
+    provider: greenhouse
+    board: archer
+    official_careers_url: https://job-boards.greenhouse.io/archer
+    verification_url: https://boards-api.greenhouse.io/v1/boards/archer/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, industrial, data_platform]
+    enabled: true
+  - company_id: cfsenergy
+    company: "Commonwealth Fusion Systems"
+    provider: lever
+    board: cfsenergy
+    official_careers_url: https://jobs.lever.co/cfsenergy
+    verification_url: https://api.lever.co/v0/postings/cfsenergy
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial, data_platform]
+    enabled: true
+  - company_id: hadrian-automation
+    company: "Hadrian"
+    provider: ashby
+    board: hadrian-automation
+    official_careers_url: https://jobs.ashbyhq.com/hadrian-automation
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/hadrian-automation
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, industrial, data_platform]
+    enabled: true
+  - company_id: redwoodmaterials
+    company: "Redwood Materials"
+    provider: greenhouse
+    board: redwoodmaterials
+    official_careers_url: https://job-boards.greenhouse.io/redwoodmaterials
+    verification_url: https://boards-api.greenhouse.io/v1/boards/redwoodmaterials/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial, applied, data_platform]
+    enabled: true
+  - company_id: figureai
+    company: "Figure AI"
+    provider: greenhouse
+    board: figureai
+    official_careers_url: https://job-boards.greenhouse.io/figureai
+    verification_url: https://boards-api.greenhouse.io/v1/boards/figureai/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, industrial, data_platform]
+    enabled: true
+  - company_id: agilityrobotics
+    company: "Agility Robotics"
+    provider: greenhouse
+    board: agilityrobotics
+    official_careers_url: https://job-boards.greenhouse.io/agilityrobotics
+    verification_url: https://boards-api.greenhouse.io/v1/boards/agilityrobotics/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, industrial, data_platform]
+    enabled: true
+  - company_id: planetlabs
+    company: "Planet"
+    provider: greenhouse
+    board: planetlabs
+    official_careers_url: https://job-boards.greenhouse.io/planetlabs
+    verification_url: https://boards-api.greenhouse.io/v1/boards/planetlabs/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial, applied, data_platform]
+    enabled: true
+  - company_id: fictiv
+    company: "Fictiv"
+    provider: greenhouse
+    board: fictiv
+    official_careers_url: https://job-boards.greenhouse.io/fictiv
+    verification_url: https://boards-api.greenhouse.io/v1/boards/fictiv/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [industrial, data_platform]
+    enabled: true
+  - company_id: nuro
+    company: "Nuro"
+    provider: greenhouse
+    board: nuro
+    official_careers_url: https://job-boards.greenhouse.io/nuro
+    verification_url: https://boards-api.greenhouse.io/v1/boards/nuro/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, industrial, data_platform]
+    enabled: true
+  - company_id: togetherai
+    company: "Together AI"
+    provider: greenhouse
+    board: togetherai
+    official_careers_url: https://job-boards.greenhouse.io/togetherai
+    verification_url: https://boards-api.greenhouse.io/v1/boards/togetherai/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: perplexity
+    company: "Perplexity"
+    provider: ashby
+    board: perplexity
+    official_careers_url: https://jobs.ashbyhq.com/perplexity
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/perplexity
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: ramp
+    company: "Ramp"
+    provider: ashby
+    board: ramp
+    official_careers_url: https://jobs.ashbyhq.com/ramp
+    verification_url: https://api.ashbyhq.com/posting-api/job-board/ramp
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, applied, data_platform]
+    enabled: true
+  - company_id: coreweave
+    company: "CoreWeave"
+    provider: greenhouse
+    board: coreweave
+    official_careers_url: https://job-boards.greenhouse.io/coreweave
+    verification_url: https://boards-api.greenhouse.io/v1/boards/coreweave/jobs
+    verified_at: 2026-12-11
+    verification_status: verified
+    role_families: [ai, industrial, data_platform]
+    enabled: true
+  - company_id: micron
+    company: "Micron"
+    provider: custom
+    board: micron
+    official_careers_url: https://careers.micron.com/
+    verification_status: candidate
+    role_families: [industrial, applied, data_platform]
+    access_notes: Pending verification of the employer careers link and its public ATS contract.
+  - company_id: applied-materials
+    company: "Applied Materials"
+    provider: workday
+    board: https://amat.wd1.myworkdayjobs.com/External
+    verification_url: https://amat.wd1.myworkdayjobs.com/wday/cxs/amat/External/jobs
+    official_careers_url: https://www.appliedmaterials.com/us/en/careers.html
+    verification_status: blocked
+    enabled: false
+    role_families: [industrial, applied, data_platform]
+    access_notes: The public CXS listing returned HTTP 429 during verification.
+  - company_id: asml
+    company: "ASML"
+    provider: custom
+    board: asml
+    official_careers_url: https://www.asml.com/en/careers
+    verification_status: candidate
+    role_families: [industrial, applied, data_platform]
+    access_notes: Pending verification of the employer careers link and its public ATS contract.
+  - company_id: kla
+    company: "KLA"
+    provider: custom
+    board: kla
+    official_careers_url: https://www.kla.com/careers
+    verification_status: candidate
+    role_families: [industrial, applied, data_platform]
+    access_notes: Pending verification of the employer careers link and its public ATS contract.
+  - company_id: lam-research
+    company: "Lam Research"
+    provider: custom
+    board: lam-research
+    official_careers_url: https://www.lamresearch.com/careers/
+    verification_status: candidate
+    role_families: [industrial, applied, data_platform]
+    access_notes: Pending verification of the employer careers link and its public ATS contract.
+  - company_id: intel
+    company: "Intel"
+    provider: workday
+    board: https://intel.wd1.myworkdayjobs.com/External
+    verification_url: https://intel.wd1.myworkdayjobs.com/wday/cxs/intel/External/jobs
+    official_careers_url: https://jobs.intel.com/
+    verification_status: blocked
+    enabled: false
+    role_families: [industrial, applied, data_platform]
+    access_notes: The public CXS listing did not complete pagination during verification.
+  - company_id: amd
+    company: "AMD"
+    provider: custom
+    board: amd
+    official_careers_url: https://careers.amd.com/
+    verification_status: candidate
+    role_families: [industrial, applied, data_platform]
+    access_notes: Pending verification of the employer careers link and its public ATS contract.
+  - company_id: nvidia
+    company: "NVIDIA"
+    provider: workday
+    board: https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite
+    verification_url: https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/jobs
+    official_careers_url: https://www.nvidia.com/en-us/about-nvidia/careers/
+    verification_status: blocked
+    enabled: false
+    role_families: [industrial, applied, data_platform]
+    access_notes: The first public CXS page was readable. A later page returned HTTP 429.
+  - company_id: qualcomm
+    company: "Qualcomm"
+    provider: custom
+    board: qualcomm
+    official_careers_url: https://www.qualcomm.com/company/careers
+    verification_status: candidate
+    role_families: [industrial, applied, data_platform]
+    access_notes: Pending verification of the employer careers link and its public ATS contract.
+  - company_id: tsmc
+    company: "TSMC"
+    provider: custom
+    board: tsmc
+    official_careers_url: https://www.tsmc.com/static/english/careers/index.htm
+    verification_status: candidate
+    role_families: [industrial, applied, data_platform]
+    access_notes: Pending verification of the employer careers link and its public ATS contract.

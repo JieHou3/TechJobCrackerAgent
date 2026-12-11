@@ -57,7 +57,7 @@
 | src/intent_job_agent/config.py 及最小workspace/resource模块 | 共用定位/初始化服务；隔离新workspace语义与旧config语义，不改领域规则 |
 | src/intent_job_agent/mcp_server.py、form_fill/cli.py | 两入口参数和可操作错误；接入新workspace的真实副作用拒绝；不设计consent/身份认证 |
 | src/intent_job_agent/tools.py 的 DEFAULT_LETTER_SKILL、资源读取及副作用入口 | 改包资源定位，不重写求职信逻辑；只读检查依赖路径闭包；新workspace模式服务端真实副作用统一拒绝，保留legacy兼容 |
-| configs/default.yaml、.claude/skills/cover-letter/ | 源资源；优先不改skill正文，若必须改按skill-creator验证，不能维护第二份 |
+| configs/default.yaml、configs/network-experience.yaml、.claude/skills/cover-letter/ | 源资源；优先不改skill正文，若必须改按skill-creator验证，不能维护第二份 |
 | tests/test_package_resources.py、test_workspace.py、制品smoke脚本（拟新增） | 上述八组回归、两个实际入口、合成资源输出、临时目录 |
 | .github/workflows/ 下制品CI（拟新增）、README、相关规格/决定 | 四项检查与实际wheel安装探针、明确开发者入口及剩余发布门槛 |
 

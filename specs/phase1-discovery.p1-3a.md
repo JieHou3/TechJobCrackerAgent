@@ -1,0 +1,6 @@
+# P1.3a · Local scheduling core · 2026-12-11
+
+- Scope: CLI discovery tick and ticks, Pacific business slots, per-board cadence, missed-slot accounting, request budgets, and shared locking with the manual discovery run command. The Windows Task Scheduler registration is a separate follow-up.
+- Windows acceptance: 186 focused tests passed. The tests exercised the business window, both daylight-saving transition dates, same-slot coalescing, explicit missed slots, per-source intervals, budget deferral without changing complete snapshots, and continued respect for Retry-After. Ruff and formatting checks passed.
+- Process acceptance: acquired the operating-system lock in a separate Windows Python process. A concurrent acquire was blocked while the process held the lock, and it succeeded after the process was terminated. No public requests or machine scheduler changes were made.
+- Current implementation is serial, prioritizes more overdue sources, spaces requests by host inside each tick, and stops starting requests when the tick budget is exhausted. The existing public-board network guard handles the actual pause and cooldown. This verifies scheduling logic, pending Windows registration and unattended runtime evidence.

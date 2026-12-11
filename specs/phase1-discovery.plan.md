@@ -1,6 +1,6 @@
 # Phase 1 · Sol 实现计划
 
-本计划对应[规格](phase1-discovery.md)。当前为设计切片 P1.0，运行功能尚待实现。先阅读本规格、[测试矩阵](phase1-discovery.tests.md)、[来源研究](phase1-discovery.sources.md)、CLAUDE.md 与 spec.md。
+本计划对应[规格](phase1-discovery.md)。P1.0 交付设计，P1.1 交付单次本地采集和持久增量。先阅读本规格、[测试矩阵](phase1-discovery.tests.md)、[来源研究](phase1-discovery.sources.md)、CLAUDE.md 与 spec.md。
 
 ## 当前代码基线与复用点
 
@@ -38,16 +38,16 @@
 
 输入为合成来源清单、既有 boards 配置或已验证少量官方板。输出为新增/变更/待核列表与每源结果 JSON。先只接已支持的完整招聘板。
 
-建议服务契约如下，具体类型使用 Pydantic/现有 Job。
+已实现服务的主要入口如下。采集接受可注入的时钟和 HTTP client，存储复用现有 SQLite Store。
 
 ```python
-def collect_once(store, source_specs, settings, *, clock, http_client) -> DiscoveryRun:
+def collect_once(store, source_specs, *, clock, http_client) -> dict:
     ...
 
-def ingest_result(store, source_run, fetch_result) -> SourceIngestResult:
+def ingest_result(store, run_id, spec, result, now) -> dict:
     ...
 
-def discovery_status(store, *, since=None) -> DiscoveryStatus:
+def discovery_status(db, run_id=None) -> dict:
     ...
 ```
 
@@ -55,12 +55,16 @@ def discovery_status(store, *, since=None) -> DiscoveryStatus:
 
 首个样例至少有首次存量、一个新增、一个正文实质改变、一个格式变化、一个缺失和一源失败。第二次运行无重复新增，第三次重放不多写事件；失效源不会关闭已有职位。跨来源同岗位保留两个出处。
 
+使用现有 boards.yaml。Greenhouse、Lever、Ashby 一次读取正文，Avature 分开读取列表和详情并按配置预算轮转。采集跳过不完整快照，已知岗位主记录在既有标签流程支持新版本前保持原文，新版本可在本地账本中回查。P1.1 验证见[切片记录](phase1-discovery.p1-1.md)。
+
 ### P1.2 来源接入和覆盖扩展
+
+按可以独立运行和复核的能力推进。P1.2a 交付公司来源清单、旧配置兼容及全国 12 单元计划。P1.2b 交付补充岗位线索的导入和溯源。随后用独立来源切片接通 Workday、区域 ATS 与受支持的聚合搜索，再核验整体覆盖。每次交付更新可采集来源和失败清单。
 
 1. 建立 source inventory 和 12 单元查询矩阵，配置导入保留原文件。
 2. 审核锁定 JobSpy 版本的 supported sites、warnings/errors、分页、时间过滤和职位类型参数；搜索全国及实习样例。
 3. 包装 Workday，核查全分页、详情错误和实际 US 地点，处理共享 worker 全局配置的并发问题。vendor 只改 import。
-4. 加入公开 NG / intern 清单解析和可选搜索 API，进行官网链接解析和新公司发现。
+4. P1.2d 已接入两个公开应届与实习 JSON 清单。用固定版本实测本地导入与官网去重。可选搜索 API 和专题数据的定时更新后续按来源许可推进。
 5. 根据漏岗样本选择至少一种额外重要 ATS/自建站适配。每个新增 provider 必须有 fixture 与一站实际契约验证。
 6. 把 source inventory 的 candidate/verified/unsupported/blocked 分别显示。未成功接入的大企业进入缺口清单，按覆盖价值继续解决。
 7. 交付 LinkedIn Jobs 人工搜索清单及链接导入，并将线上提醒接入作为可选配置。先用合成链接与提醒验证去重、脱敏、时间语义和覆盖统计。任一其他来源的试运转不得启动未获平台授权的 LinkedIn 网站采集。真实站内验证由本人用原生筛选抽查四个方向，同时核查宽标题和实习路径。
@@ -91,7 +95,7 @@ scheduler 把新版本送入 analysis_queue。fetch-jobs 在线消费同一队�
 
 每个实现切片执行项目要求的 uv sync --locked、ruff check、ruff format --check 和 pytest。目标模块先通过，再执行全量检查。基线 Windows 失败须列出测试 ID、同环境复现与相关切片风险；相关测试失败必须修复，无法解决的标为未完成。合成测试通过、真实来源契约通过和连续业务验收分别记录。
 
-当前 P1.0 仅文档，可检查引用、规格一致性、敏感信息、git diff --check 和现有格式基线；运行完整业务测试留给实现变更及合并准备。禁止把本次文档验证写作功能通过。
+设计切片检查引用、规格一致性和敏感信息。实现切片记录离线测试、公开来源验证和仍待实际业务确认的范围。
 
 每个完成切片保存简洁证据文件，包含日期、分支、提交、改动、测试命令/结果、当前限制和下一切片。代码、规格、决定和合成测试一起提交，commit message 使用英文。
 

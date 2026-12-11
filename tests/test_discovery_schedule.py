@@ -1,0 +1,107 @@
+"""Synthetic schedule tests. No real tasks, hosted models, or network."""
+
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+
+from intent_job_agent.discovery_lock import collection_lock
+from intent_job_agent.discovery_schedule import business_slot, run_tick
+from intent_job_agent.domain import InvariantError
+
+from . import test_incremental_discovery as samples
+from .test_incremental_discovery import BOARD, SECOND, posting
+
+feed_fixture = samples.feed
+
+
+@pytest.mark.parametrize(
+    ("when", "hour", "minute"),
+    [
+        ("2026-12-11T15:59:00+00:00", None, None),
+        ("2026-12-11T16:00:00+00:00", 16, 0),
+        ("2026-12-11T17:48:11+00:00", 17, 30),
+        ("2026-12-12T04:00:42+00:00", 4, 0),
+        ("2026-12-12T04:01:00+00:00", None, None),
+        ("2027-03-14T15:00:00+00:00", 15, 0),
+        ("2027-11-07T16:00:00+00:00", 16, 0),
+    ],
+)
+def test_pacific_window_and_daylight_saving(when, hour, minute, feed):
+    instant = datetime.fromisoformat(when)
+    actual = business_slot(instant, feed.store.settings.discovery.schedule)
+    assert actual == (None if hour is None else instant.replace(hour=hour, minute=minute, second=0))
+
+
+def test_tick_audits_missed_slots_and_skips_repeated_runs(feed):
+    feed.now = datetime(2026, 12, 11, 16, tzinfo=UTC)
+    feed.responses["synthetic"] = [posting(1)]
+    args = (feed.store, [(BOARD, 30, True)])
+    call = dict(clock=lambda: feed.now, http_client=feed.client)
+    assert run_tick(*args, **call)["status"] == "success"
+    assert run_tick(*args, **call)["status"] == "duplicate_slot"
+    feed.now += timedelta(hours=2, minutes=15)
+    report = run_tick(*args, **call)
+    assert report["missed_slots"] == 3
+    assert report["status"] == "success"
+    assert len(feed.requests) == 2
+
+
+def test_manual_and_scheduled_passes_share_nonblocking_lock(feed):
+    feed.now = datetime(2026, 12, 11, 16, tzinfo=UTC)
+    with collection_lock(feed.store.path) as acquired:
+        assert acquired
+        assert (
+            run_tick(feed.store, [(BOARD, 30, True)], clock=lambda: feed.now, http_client=feed.client)["status"]
+            == "busy"
+        )
+        with pytest.raises(InvariantError, match="already running"):
+            feed.run(synthetic=[posting(1)])
+    assert feed.requests == []
+    feed.run(synthetic=[posting(1)])
+    report = run_tick(feed.store, [(BOARD, 30, True)], clock=lambda: feed.now, http_client=feed.client)
+    assert report["status"] == "not_due"
+    assert len(feed.requests) == 1
+
+
+def test_per_source_intervals_and_budget_deferral(feed):
+    feed.now = datetime(2026, 12, 11, 16, tzinfo=UTC)
+    feed.responses.update(synthetic=[posting(1)], **{"synthetic-second": [posting(2)]})
+    sources = [(SECOND, 120, False), (BOARD, 30, True)]
+    # Simulate expiry after the first source's last allowed request.
+    times = iter([0, 0])
+    first = run_tick(
+        feed.store, sources, clock=lambda: feed.now, http_client=feed.client, monotonic=lambda: next(times, 1200)
+    )
+    assert first["status"] == "partial" and first["deferred"] == 1
+    assert len(feed.requests) == 1 and "/synthetic/" in feed.requests[0].url.path
+    feed.now += timedelta(minutes=30)
+    second = run_tick(feed.store, sources, clock=lambda: feed.now, http_client=feed.client, wait=lambda _: None)
+    assert second["status"] == "success"
+    assert "/synthetic-second/" in feed.requests[1].url.path
+    feed.now += timedelta(minutes=30)
+    assert run_tick(feed.store, sources, clock=lambda: feed.now, http_client=feed.client)["due"] == 1
+
+
+def test_restart_respects_retry_after(feed):
+    feed.now = datetime(2026, 12, 11, 16, tzinfo=UTC)
+    feed.responses["synthetic"] = httpx.Response(429, headers={"Retry-After": "3600"})
+    args = (feed.store, [(BOARD, 30, True)])
+    call = dict(clock=lambda: feed.now, http_client=feed.client)
+    assert run_tick(*args, **call)["status"] == "failed"
+    feed.now += timedelta(minutes=30)
+    assert run_tick(*args, **call)["status"] == "not_due"
+    assert len(feed.requests) == 1
+    feed.now += timedelta(minutes=30)
+    feed.responses["synthetic"] = [posting(1)]
+    assert run_tick(*args, **call)["status"] == "success"
+    assert len(feed.requests) == 2
+
+
+def test_outside_window_does_not_migrate_or_request(feed):
+    feed.now = datetime(2026, 12, 11, 15, 59, tzinfo=UTC)
+    assert run_tick(feed.store, [(BOARD, 30, True)], clock=lambda: feed.now, http_client=feed.client) == {
+        "status": "outside_window"
+    }
+    assert feed.requests == []
+    assert not feed.store.db.execute("SELECT 1 FROM sqlite_master WHERE name='discovery_ticks'").fetchone()
