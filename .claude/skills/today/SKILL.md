@@ -16,7 +16,7 @@ description: 每日模块②：选出今天的 7 个推荐和 3 个探索岗位�
 ## 1. 准备今天的岗位
 
 1. 今天的日期记为 day（本地日期，YYYY-MM-DD）。`get_fetch_status(day)`。
-2. 今天还没抓过，或者打好标签可选的岗位（tagged_open）不够今天的 7+3 而还有预算和排队的岗位：先按 `.claude/skills/fetch-jobs/SKILL.md` 跑一遍。
+2. 有本地调度记录时，如果还有预算和等打标签的当前岗位版本，就先处理标签。其余工作区在今天还没抓过，或 tagged_open 不足 7+3 且有预算和排队岗位时，先按 `.claude/skills/fetch-jobs/SKILL.md` 跑一遍。
 3. `list_open_analyses()` 里有以前没处理完的分析：告诉用户有几个，放到第 4 步一起处理。
 4. 今天已经打过 label：跳到第 4 步。
 
