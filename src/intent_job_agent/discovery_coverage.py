@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from collections import Counter
 from contextlib import closing
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from html import escape
 from pathlib import Path
 from sqlite3 import Connection, Row, connect
 from zoneinfo import ZoneInfo
 
-from .config import Settings
+from .config import DiscoverySchedule, Settings
 from .discovery_latency import read_timings, summarize_timings
 from .discovery_service import _configured_sources
 from .discovery_store import installed, scope_key, stamp
@@ -58,12 +58,15 @@ def _read_history(db: Connection, start: str, end: str, recent_start: str, zone:
         ):
             checks[row["query_cell"]] = dict(row)
     days = {}
+    recorded_slots = set()
     if _has_table(db, "discovery_ticks"):
         for row in db.execute(
             "SELECT slot,state,missed_slots FROM discovery_ticks WHERE slot>=? AND slot<? ORDER BY slot",
             (recent_start, end),
         ):
-            local_day = datetime.fromisoformat(row["slot"]).astimezone(zone).date().isoformat()
+            instant = datetime.fromisoformat(row["slot"]).astimezone(UTC)
+            recorded_slots.add(instant)
+            local_day = instant.astimezone(zone).date().isoformat()
             item = days.setdefault(local_day, {"slots": 0, "missed_slots": 0, "states": Counter()})
             item["slots"] += 1
             item["missed_slots"] += row["missed_slots"]
@@ -75,6 +78,7 @@ def _read_history(db: Connection, start: str, end: str, recent_start: str, zone:
         "checks": checks,
         "days": days,
         "timings": timings,
+        "recorded_slots": recorded_slots,
     }
 
 
@@ -98,15 +102,73 @@ def _totals(sources: list[dict]) -> dict:
     }
 
 
-def read_coverage(settings: Settings, catalog_file: str | None, day: date | None = None) -> dict:
+def _planned_slots(day: date, policy: DiscoverySchedule, zone: ZoneInfo) -> set[datetime]:
+    start = datetime.combine(day, time(policy.start_hour))
+    slot_count = (policy.end_hour - policy.start_hour) * 2 + 1
+    planned = set()
+    for index in range(slot_count):
+        wall = start + timedelta(minutes=30 * index)
+        for fold in (0, 1):
+            instant = wall.replace(tzinfo=zone, fold=fold).astimezone(UTC)
+            if instant.astimezone(zone).replace(tzinfo=None) == wall:
+                planned.add(instant)
+    return planned
+
+
+def _schedule_evidence(history: dict, day: date, clock: datetime, policy: DiscoverySchedule, zone: ZoneInfo) -> dict:
+    timeline = []
+    for offset in reversed(range(7)):
+        local_day = day - timedelta(days=offset)
+        planned = _planned_slots(local_day, policy, zone)
+        elapsed = {slot for slot in planned if slot <= clock}
+        recorded = elapsed & history["recorded_slots"]
+        status = "not_started"
+        if elapsed == planned and recorded == elapsed:
+            status = "full_slots_logged"
+        elif recorded:
+            status = "partial"
+        elif elapsed:
+            status = "no_record"
+        timeline.append(
+            {
+                "day": local_day.isoformat(),
+                "planned_slots": len(planned),
+                "elapsed_slots": len(elapsed),
+                "recorded_elapsed_slots": len(recorded),
+                "unrecorded_elapsed_slots": len(elapsed - recorded),
+                "status": status,
+            }
+        )
+    return {
+        "target_days": 7,
+        "observed_days": len(history["days"]),
+        "days": history["days"],
+        "full_window_days": sum(day["status"] == "full_slots_logged" for day in timeline),
+        "timeline": timeline,
+    }
+
+
+def read_coverage(
+    settings: Settings, catalog_file: str | None, day: date | None = None, *, as_of: datetime | None = None
+) -> dict:
     boards, catalog, _ = _configured_sources(settings, catalog_file, allow_missing_boards=True)
-    zone = ZoneInfo(settings.discovery.schedule.timezone)
-    day = day or datetime.now(zone).date()
+    policy = settings.discovery.schedule
+    zone = ZoneInfo(policy.timezone)
+    clock = (as_of or datetime.now(UTC)).astimezone(zone)
+    day = day or clock.date()
     start = stamp(datetime.combine(day, time.min, zone))
     end = stamp(datetime.combine(day + timedelta(days=1), time.min, zone))
     recent = stamp(datetime.combine(day - timedelta(days=6), time.min, zone))
     path = Path(settings.storage.db_path).resolve()
-    history = {"latest": {}, "complete": set(), "events": {}, "checks": {}, "days": {}, "timings": {}}
+    history = {
+        "latest": {},
+        "complete": set(),
+        "events": {},
+        "checks": {},
+        "days": {},
+        "timings": {},
+        "recorded_slots": set(),
+    }
     if path.exists():
         with closing(connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
             db.row_factory = Row
@@ -197,7 +259,7 @@ def read_coverage(settings: Settings, catalog_file: str | None, day: date | None
         "search_cells": cells,
         "planned_geographies": plan["states_and_dc"] + plan["location_fallbacks"],
         "publication_to_discovery": summarize_timings(history["timings"], {scope_key(board) for board in boards}),
-        "schedule_evidence": {"target_days": 7, "observed_days": len(history["days"]), "days": history["days"]},
+        "schedule_evidence": _schedule_evidence(history, day, clock, policy, zone),
     }
 
 
@@ -242,6 +304,23 @@ def html_report(report: dict) -> str:
             for key in ("new", "baseline")
         ),
     )
+    runtime = table(
+        ("Date", "Planned", "Elapsed", "Recorded", "No record", "State"),
+        (
+            [
+                row[field]
+                for field in (
+                    "day",
+                    "planned_slots",
+                    "elapsed_slots",
+                    "recorded_elapsed_slots",
+                    "unrecorded_elapsed_slots",
+                    "status",
+                )
+            ]
+            for row in report["schedule_evidence"]["timeline"]
+        ),
+    )
     return (
         '<!doctype html><html lang="en"><meta charset="utf-8"><title>Discovery coverage</title>'
         "<style>body{font:16px system-ui;margin:32px;color:#17263d;background:#f7f9fc}"
@@ -251,6 +330,7 @@ def html_report(report: dict) -> str:
         f"<p>{escape(report['timezone'])} · {escape(report['outcome'])}</p>"
         f"<h2>Official sources</h2>{sources}<h2>Supplemental searches</h2>{cells}"
         f"<h2>Source-reported publication to discovery</h2>{timing}"
+        f"<h2>Seven-day schedule evidence</h2>{runtime}"
         "<details><summary>Full report data</summary>"
         f"<pre>{escape(json.dumps(report, indent=2))}</pre></details></html>"
     )
