@@ -162,7 +162,7 @@ def main(argv=None) -> int:
     coverage.add_argument("--day", help="date in the configured timezone (YYYY-MM-DD)")
     coverage.add_argument("--format", choices=("json", "html"), default="json")
     repair = operations.add_parser("repair", help="inspect historical pilot identities")
-    repair.add_argument("action", choices=("plan",))
+    repair.add_argument("action", choices=("plan", "build"))
     repair.add_argument("--backup", action="store_true", help="save a new isolated SQLite snapshot")
     audit = operations.add_parser("audit", help="compare independent holdout observations with official records")
     audit.add_argument("--file", required=True, help="local JSON holdout within the configured data directory")
@@ -219,9 +219,10 @@ def main(argv=None) -> int:
                 print(json.dumps(report))
                 return 0
             if args.operation == "repair":
-                from .discovery_repair import repair_plan
+                from .discovery_repair import build_copy, repair_plan
 
-                print(json.dumps(repair_plan(settings, backup=args.backup)))
+                report = build_copy(settings) if args.action == "build" else repair_plan(settings, backup=args.backup)
+                print(json.dumps(report))
                 return 0
             if args.operation == "audit":
                 from .discovery_audit import read_audit

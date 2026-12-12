@@ -116,3 +116,109 @@ def repair_plan(settings: Settings, *, backup: bool = False) -> dict:
                 target.unlink(missing_ok=True)
                 raise
         return report
+
+
+def _split(db: sqlite3.Connection) -> int:
+    """Only rebuild an isolated copy of a pristine, unreviewed discovery pilot."""
+    from .discovery_store import ANALYZER_VERSION
+
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        before = _inventory(db)
+        if not before["groups"]:
+            return 0
+        allowed = {
+            "jobs",
+            "discovery_schema",
+            "discovery_runs",
+            "discovery_source_runs",
+            "discovery_sources",
+            "job_observations",
+            "discovery_job_links",
+            "job_versions",
+            "analysis_queue",
+            "discovery_events",
+            "discovery_ticks",
+            "sqlite_sequence",
+        }
+        for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'"):
+            if table not in allowed:
+                quoted = table.replace('"', '""')
+                if db.execute(f'SELECT 1 FROM "{quoted}" LIMIT 1').fetchone():
+                    raise InvariantError("Pilot contains protected or unknown history. Manual reconciliation required")
+        if (
+            before["missing_versions"]
+            or db.execute("""
+            SELECT 1 FROM jobs WHERE json_array_length(data,'$.tags')>0
+            UNION ALL SELECT 1 FROM analysis_queue WHERE status!='analysis_pending'
+            UNION ALL SELECT 1 FROM job_observations GROUP BY post_id HAVING count(*)>1
+            UNION ALL SELECT 1 FROM jobs j WHERE NOT EXISTS (
+                SELECT 1 FROM job_observations o WHERE o.post_id=j.id AND o.job_id=j.id)
+            UNION ALL SELECT 1 FROM job_observations o LEFT JOIN jobs j ON j.id=o.job_id
+                WHERE j.id IS NULL LIMIT 1""").fetchone()
+        ):
+            raise InvariantError("Ambiguous ownership or incomplete version history")
+        db.execute("""CREATE TABLE discovery_repair_map (
+            scope TEXT, post_id TEXT, old_job_id TEXT, new_job_id TEXT, version_hash TEXT,
+            reason TEXT, PRIMARY KEY(scope, post_id))""")
+        db.execute("""INSERT INTO discovery_repair_map
+            SELECT scope,post_id,job_id,post_id,version_hash,'shared_identity'
+            FROM job_observations WHERE job_id!=post_id""")
+        restored = db.execute("SELECT count(*) FROM discovery_repair_map").fetchone()[0]
+        db.execute("""INSERT INTO jobs(id,data)
+            SELECT m.new_job_id,v.data FROM discovery_repair_map m
+            JOIN job_versions v USING(scope,post_id,version_hash)""")
+        for table in ("job_observations", "discovery_job_links", "analysis_queue"):
+            db.execute(f"""UPDATE {table} AS t SET job_id=m.new_job_id FROM discovery_repair_map m
+                WHERE t.scope=m.scope AND t.post_id=m.post_id AND t.job_id=m.old_job_id""")
+        db.execute(
+            """INSERT INTO analysis_queue(job_id,version_hash,analyzer_version,scope,post_id,status)
+            SELECT o.job_id,o.version_hash,?,o.scope,o.post_id,'analysis_pending'
+            FROM job_observations o JOIN discovery_repair_map m ON o.scope=m.scope AND o.post_id=m.post_id
+            WHERE o.state='active' AND o.detail_pending=0
+            ON CONFLICT(job_id,version_hash,analyzer_version) DO NOTHING""",
+            (ANALYZER_VERSION,),
+        )
+        for table in ("discovery_job_links", "analysis_queue"):
+            if db.execute(f"""SELECT 1 FROM {table} t LEFT JOIN job_observations o
+                USING(scope,post_id,job_id) WHERE o.job_id IS NULL LIMIT 1""").fetchone():
+                raise InvariantError("Unresolved posting references")
+        after = _inventory(db)
+        if (
+            after["groups"]
+            or after["counts"]["jobs"] != before["counts"]["jobs"] + restored
+            or after["postings"] != before["postings"]
+            or after["states"] != before["states"]
+            or any(
+                after["counts"][key] != before["counts"][key]
+                for key in ("discovery_events", "job_versions", "discovery_job_links", "job_observations")
+            )
+        ):
+            raise InvariantError("Posting reconciliation failed")
+        return restored
+
+
+def build_copy(settings: Settings) -> dict:
+    """Keep the original snapshot intact and never install the candidate."""
+    report = repair_plan(settings, backup=True)
+    base = Path(settings.storage.data_dir).resolve()
+    source = base / report["snapshot"]
+    fd, name = mkstemp(prefix="candidate-", suffix=".sqlite", dir=source.parent)
+    os.close(fd)
+    target = Path(name)
+    try:
+        with (
+            closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src,
+            closing(sqlite3.connect(target)) as db,
+        ):
+            src.backup(db)
+            report["restored"] = _split(db)
+            report["after"] = _inventory(db)
+        with target.open("rb") as saved:
+            report["candidate_sha256"] = hashlib.file_digest(saved, "sha256").hexdigest()
+        report["candidate"] = target.relative_to(base).as_posix()
+        report["installed"] = False
+        return report
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise

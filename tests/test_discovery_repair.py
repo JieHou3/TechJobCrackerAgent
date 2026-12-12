@@ -72,3 +72,56 @@ def test_plan_clean_ledger_and_refuse_existing_destination(feed):
     (path.parent / "repair-snapshots").write_text("reserved")
     with pytest.raises(InvariantError):
         repair_plan(settings(feed, path), backup=True)
+
+
+def collision(feed, protected=False):
+    feed.run(synthetic=[posting(1), posting(2)])
+    path = pilot(feed)
+    with closing(sqlite3.connect(path)) as db:
+        feed.store.db.backup(db)
+        first, second = sorted(row[0] for row in db.execute("SELECT job_id FROM job_observations"))
+        for table in ("job_observations", "discovery_job_links", "analysis_queue"):
+            db.execute(f"UPDATE {table} SET job_id=?", (first,))
+        db.execute("DELETE FROM jobs WHERE id=?", (second,))
+        db.execute("DELETE FROM analysis_queue WHERE post_id=?", (second,))
+        if protected:
+            db.execute("INSERT INTO applications VALUES (?, 'applied','d','d','')", (first,))
+        db.commit()
+    return path
+
+
+def test_isolated_rebuild_restores_identity_queue_and_idempotence(feed):
+    from intent_job_agent.discovery_repair import _split, build_copy
+
+    path = collision(feed)
+    result = build_copy(settings(feed, path))
+    assert result["restored"] == 1
+    with closing(sqlite3.connect(path.parent / result["candidate"])) as db:
+        assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 2
+        assert db.execute("SELECT count(*) FROM analysis_queue").fetchone()[0] == 2
+        for table in ("job_observations", "discovery_job_links", "analysis_queue"):
+            assert db.execute(f"SELECT count(*) FROM {table} WHERE post_id<>job_id").fetchone()[0] == 0
+        assert _split(db) == 0
+        assert db.execute("SELECT count(*) FROM discovery_repair_map").fetchone()[0] == 1
+    assert len(repair_plan(settings(feed, path))["groups"]) == 1
+
+
+def test_refuse_history_with_application(feed):
+    from intent_job_agent.discovery_repair import build_copy
+
+    path = collision(feed, protected=True)
+    with pytest.raises(InvariantError):
+        build_copy(settings(feed, path))
+    assert repair_plan(settings(feed, path))["counts"]["applications"] == 1
+
+
+def test_rebuild_rolls_back_on_late_failure(feed):
+    from intent_job_agent.discovery_repair import _split
+
+    path = collision(feed)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TRIGGER fail BEFORE UPDATE ON discovery_job_links BEGIN SELECT RAISE(ABORT,'stop'); END")
+        with pytest.raises(sqlite3.IntegrityError):
+            _split(db)
+        assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 1
+        assert db.execute("SELECT count(DISTINCT job_id) FROM job_observations").fetchone()[0] == 1
