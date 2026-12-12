@@ -206,7 +206,11 @@ discovery expansion --catalog 当前名单 --pool 备选名单 只读生成保�
 
 discovery freeze --file 独立样本.json 可选 --facts 本地资格.yaml。输入不含 cutoff，每次在同一数据库读视图检查身份、初筛、标签和可读取性，生成新的本地目录与摘要清单。
 
+discovery acceptance --catalog 名单 可选 --sample-a 和 --sample-b 两个 freeze 目录，核验清单、样本交集、分方向召回、推荐重复率和最近结束的七个业务日。未知项阻止自动达标。
+
 ## 7. 完成标准
+
+见[验收操作与证据边界](phase1-discovery.acceptance.md)。
 
 跨模块验收按正逆两种输入顺序重放共用编号、多地路径、旧标签、重新打开数据库、关闭与重发。超过每日展示容量时，全量资格列表仍能找回未展示发布。测试只用合成网络和临时库。每个切片分别记录代码验证、实际来源验证和日常启用状态。Phase 1 整体完成需要[测试计划](phase1-discovery.tests.md)中的工程、覆盖与连续运行验收达标，保留失败与缺口。至少包括一次 40 家来源试运行、扩展覆盖清单、独立漏岗审计及 7 天运行记录。
 
