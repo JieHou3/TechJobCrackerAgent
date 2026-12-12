@@ -164,7 +164,7 @@ def main(argv=None) -> int:
     coverage.add_argument("--day", help="date in the configured timezone (YYYY-MM-DD)")
     coverage.add_argument("--format", choices=("json", "html"), default="json")
     repair = operations.add_parser("repair", help="inspect historical pilot identities")
-    repair.add_argument("action", choices=("plan", "build", "verify"))
+    repair.add_argument("action", choices=("plan", "build", "verify", "rehearse"))
     repair.add_argument("--candidate", help="relative path returned by repair build")
     repair.add_argument("--backup", action="store_true", help="save a new isolated SQLite snapshot")
     audit = operations.add_parser("audit", help="compare independent holdout observations with official records")
@@ -225,7 +225,11 @@ def main(argv=None) -> int:
             if args.operation == "repair":
                 from .discovery_repair import build_copy, repair_plan, verify_copy
 
-                if args.action == "verify":
+                if args.action == "rehearse":
+                    from .discovery_rehearsal import rehearse
+
+                    report = rehearse(settings)
+                elif args.action == "verify":
                     report = verify_copy(settings, args.candidate)
                 else:
                     report = (

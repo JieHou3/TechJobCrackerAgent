@@ -164,3 +164,22 @@ def test_verify_requires_new_complete_snapshot(feed):
     assert report["outcomes"] == {"unchanged": 2}
     with pytest.raises(InvariantError):
         verify_copy(config, "../discovery.sqlite")
+
+
+def test_offline_rehearsal_recovers_writer_and_preserves_original(feed):
+    from intent_job_agent.discovery_lock import collection_lock
+    from intent_job_agent.discovery_rehearsal import rehearse
+
+    path = collision(feed)
+    config = settings(feed, path)
+    before = repair_plan(config)
+    with collection_lock(path):
+        with pytest.raises(InvariantError, match="busy"):
+            rehearse(config)
+    report = rehearse(config)
+    assert report["restored"] == 1 and report["writer_recovered"]
+    assert report["rollback_preserved"] and not report["installed"]
+    assert before == repair_plan(config)
+    assert not list(path.parent.glob("rehearsal-*"))
+    with pytest.raises(InvariantError):
+        rehearse(feed.store.settings)
