@@ -1,10 +1,10 @@
-# Phase 1 · Sol 实现计划
+# Phase 1 · 切片交付与实现计划
 
-本计划对应[规格](phase1-discovery.md)。P1.0 交付设计，P1.1 交付单次本地采集和持久增量。先阅读本规格、[测试矩阵](phase1-discovery.tests.md)、[来源研究](phase1-discovery.sources.md)、CLAUDE.md 与 spec.md。
+当前从 P1.6a 开始。先阅读[规格](phase1-discovery.md)、[质量修复设计](phase1-discovery.quality.md)、[测试矩阵](phase1-discovery.tests.md)、[缺陷档案](../docs/bugs/README.md)、CLAUDE.md 与 spec.md。
 
-## 当前代码基线与复用点
+## 初始设计基线与复用点
 
-基线为 `16ef572`，包含已验证的 Greenhouse 申请题准备与 Windows 局部兼容修复。日常 main 的旧配置与运行数据库另行保留，开发从含此基线及设计提交的分支继续。
+下表记录设计时的 16ef572 基线与演进方向。实现以独立仓库最新 main 为准。试运行与日常数据库隔离。
 
 | 位置 | 现状 | Phase 1 处理 |
 | --- | --- | --- |
@@ -103,6 +103,23 @@ scheduler 把新版本送入 analysis_queue。fetch-jobs 在线消费同一队�
 
 GitHub 贡献图对 fork、作者邮箱和默认分支有独立计入规则。功能分支 push 可核验为仓库活动及备份；贡献图计入取决于 GitHub 规则。TechJobCrackerAgent 已作为独立仓库维护，验证后的提交进入其默认分支以满足对应贡献条件。不会为活动记录制造空提交或修改历史日期。[GitHub 官方说明](https://docs.github.com/en/account-and-profile/how-tos/contribution-settings/troubleshooting-missing-contributions)
 
-## 给 Sol 的起始任务
+## P1.6–1.8 的执行顺序
 
-当前交接先实施 P1.1。设计已纳入 TechJobCrackerAgent 的 `main`，原 fork 的设计分支保留为归档，设计检查见 [P1.0 交付记录](phase1-discovery.review.md)。从 TechJobCrackerAgent 最新 `main` 创建新 worktree，核查开发锁和现有修改，读取规格及 T01–T13/T25/T31。先做 synthetic fixture 与数据库迁移失败/重放测试，复用 discovery.py，增加可独立运行的采集服务与 CLI。通过后做授权范围内少量官方板读取，保存证据、英文提交、立即推送 TechJobCrackerAgent，更新全量路线图。下一切片从前一切片已验证提交继续。
+第一步只实现 P1.6a 的新发布身份和测试 T45–T48。每行独立交付，后续行依赖前面的契约。b1–b3 可独立验收。先有失败反例，再做最小改动。每片更新相应决定、Bug 档案和测试结果，注明未完成的运行验证。
+
+| 切片 | 工作范围 | 验收 | 归档 |
+| --- | --- | --- | --- |
+| P1.6a | 新库发布身份、去重与缓存 | T45–T48 | DISC-001 |
+| P1.6b1 | 只读冲突清单、备份与旧引用诊断 | T49 | DISC-001 |
+| P1.6b2 | 副本重建、历史保护与回退 | T49–T50 | DISC-001 |
+| P1.6b3 | 受影响来源重采核验、逐地点视图 | T50–T51 | DISC-001、002 |
+| P1.6c | 推荐和清单的版本保护 | T52–T53 | DISC-003 |
+| P1.6d | 国家、签证、职级与例外 | T54–T55 | DISC-004 |
+| P1.6e | 资格翻页和分析队列完整性 | T56–T57 | DISC-006 |
+| P1.6f | 任务版本、隔离升级及回退演练 | T58 | DISC-007 |
+| P1.6g | 冻结样本与分阶段审计 | T59–T60 | DISC-005 |
+| P1.6h | 串联旅程、部署前检查、通过后受控试运行 | T61–T64 | 全部未关闭项 |
+| P1.7a–e | 分别交付重点时效、核心雇主、跨站、专题、分批扩容 | T14–T27、T41–T44、T62–T64 | 独立记录运行版本及名单 |
+| P1.8 | 七日实运转、两轮独立样本与交接 | 本章全部门槛及测试计划第 3–4 节 | 按证据关闭或重开 |
+
+实际部署依赖 b、f、g、h 离线门槛，真实复采不与旧任务并发。没有网络或范围受限时交付离线证据并保留未验收项。下一切片不得把这些未完成事项记为通过。

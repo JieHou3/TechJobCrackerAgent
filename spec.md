@@ -14,7 +14,7 @@
 
 A保留4.1–4.9；B保留4.10及填表模块；JSON/CSV/applications是交接，B不读意图、投递结果不作label。首次配置与离线合成闭环按源码验收执行，不以连续两周真实业务试跑阻塞工程交付，也不得谎称达标。基础推荐可选Codex或Claude Code；实际投递后端仍需Claude Code、Chrome、Node/npx。
 
-本项目的 [Phase 1 本地岗位发现](specs/phase1-discovery.md)及其[实现计划](specs/phase1-discovery.plan.md)明确公开来源、增量采集、资格证据和本地定时准备的当前设计。依据 fork 决定 P1-D1，当前先交付具体实现与测试方案，运行代码由后续切片实现。校准新规则、定时投递、填表录制重放及公众runtime继续冻结。现有local_only与使用者业务授权边界持续有效。
+本项目的[Phase 1 本地岗位发现](specs/phase1-discovery.md)及其[质量修复与扩展设计](specs/phase1-discovery.quality.md)涵盖公开来源、发布身份、资格证据、本地调度和独立验收。按[切片计划](specs/phase1-discovery.plan.md)实施，分开记录工程交付、试运行和业务验收。校准新规则、定时投递、填表录制重放及公众 runtime 继续冻结。现有 local_only 与使用者业务授权边界持续有效。
 
 本次独立开发实验的窄例外：[联网经历与跨批次学习](specs/network-experience.md)。仅操作经历与宿主复盘，不改变偏好、评分或业务授权；不依赖未合并的长期记忆实验。
 
