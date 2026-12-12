@@ -53,3 +53,50 @@ def test_install_refuses_an_empty_or_local_only_configuration(feed, monkeypatch)
     settings = feed.store.settings.model_copy(update={"execution_mode": "local_only"})
     with pytest.raises(InvariantError, match="local-only"):
         tasks.manage(settings, "install", config=str(config))
+
+
+def test_registration_is_not_runtime_evidence(feed, monkeypatch):
+    settings = feed.store.settings
+    config = str(feed.store.path.parent / "settings.yaml")
+    preview = tasks.manage(settings, "preview", config=config)
+    observed = dict(preview, registered=True, enabled=True, action_count=1, other_enabled=0)
+    monkeypatch.setattr(tasks, "_invoke", lambda request: observed)
+
+    def status():
+        return tasks.manage(settings, "status", config=config)
+
+    assert status()["matches_version"]
+    assert status()["last_tick_matches"] is None
+    for field, value in [
+        ("command", "old.exe"),
+        ("working_directory", "elsewhere"),
+        ("argument_line", "old"),
+        ("action_count", 2),
+        ("other_enabled", 1),
+        ("enabled", False),
+    ]:
+        with monkeypatch.context() as patch:
+            patch.setitem(observed, field, value)
+            assert not status()["matches_version"]
+    (feed.store.path.parent / settings.discovery.boards_file).write_text("[]", encoding="utf8")
+    assert not status()["matches_version"]
+
+
+def test_scheduled_runtime_drift_stops_before_fetch(feed, monkeypatch):
+    from intent_job_agent import discovery_schedule as schedule
+
+    settings = feed.store.settings
+    root = feed.store.path.parent
+    preview = tasks.manage(settings, "preview", config=str(root / "settings.yaml"))
+    calls = []
+    monkeypatch.setattr(
+        schedule, "run_configured_tick", lambda *a, **kw: calls.append(kw) or {"status": "outside_window"}
+    )
+    monkeypatch.setattr(tasks.sys, "executable", preview["command"])
+    assert schedule.logged_tick(settings, None, preview["fingerprint"]) == 0
+    assert calls[0]["runtime"]["fingerprint"] == preview["fingerprint"]
+    assert schedule.logged_tick(settings, None, "obsolete") == 2
+    assert len(calls) == 1
+    report = json.loads(feed.store.path.with_suffix(".discovery-last-tick.json").read_text())
+    assert report["runtime"]["expected"] == "obsolete"
+    assert report["status"] == "error"

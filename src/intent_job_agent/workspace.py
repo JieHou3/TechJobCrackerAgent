@@ -149,6 +149,7 @@ def main(argv=None) -> int:
     curated.add_argument("--limit", type=int, default=250)
     tick = operations.add_parser("tick", help="run the latest due public discovery slot")
     tick.add_argument("--catalog", help="source catalog YAML within the configured data directory")
+    tick.add_argument("--expected-runtime", help=argparse.SUPPRESS)
     tick.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
     schedule = operations.add_parser("schedule", help="manage local Windows discovery scheduling")
     schedule.add_argument("action", choices=("preview", "install", "status", "disable"))
@@ -268,7 +269,7 @@ def main(argv=None) -> int:
                 if args.scheduled:
                     from .discovery_schedule import logged_tick
 
-                    return logged_tick(settings, args.catalog)
+                    return logged_tick(settings, args.catalog, args.expected_runtime)
                 report = run_configured_tick(settings, args.catalog)
                 print(json.dumps(report))
                 return {"partial": 3, "failed": 4}.get(report["status"], 0)

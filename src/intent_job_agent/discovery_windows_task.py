@@ -9,7 +9,6 @@ import os
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
-from importlib import resources
 from pathlib import Path
 
 from .config import Settings
@@ -25,16 +24,21 @@ $service = New-Object -ComObject Schedule.Service
 $service.Connect()
 $root = $service.GetFolder('\')
 $task = $null
+$other = 0
+$pattern = 'TechJobCrackerAgent.discovery.*/TechJobCrackerAgent-Discovery-*'
 foreach ($existing in $root.GetTasks(1)) {
     if ($existing.Name -ieq $request.task_name) {
         $task = $existing
-        break
+    } elseif ($existing.Enabled -and
+        $existing.Definition.RegistrationInfo.Source -like $pattern) {
+        $other++
     }
 }
 if ($task -and $task.Definition.RegistrationInfo.Source -cne $request.owner_marker) {
     throw "A different task already owns the selected name."
 }
 if ($request.operation -eq 'install') {
+    if ($other) { throw 'Another discovery task is enabled.' }
     if ($task -and [int]$task.State -eq 4) {
         throw "The discovery task is running. Update it after the current run finishes."
     }
@@ -69,7 +73,7 @@ if ($task -and $request.operation -eq 'disable') {
     $task.Enabled = $false
     $task = $root.GetTask($request.task_name)
 }
-$result = @{registered = ($null -ne $task)}
+$result = @{other_enabled = $other; registered = ($null -ne $task)}
 if ($task) {
     $definition = $task.Definition
     $action = $definition.Actions.Item(1)
@@ -78,6 +82,8 @@ if ($task) {
     $result.last_result = [int]$task.LastTaskResult
     if ($task.LastRunTime.Year -ge 2000) { $result.last_run = $task.LastRunTime.ToString('o') }
     if ($task.NextRunTime.Year -ge 2000) { $result.next_run = $task.NextRunTime.ToString('o') }
+    $result.action_count = $definition.Actions.Count
+    $result.working_directory = $action.WorkingDirectory
     $result.command = $action.Path
     $result.argument_line = $action.Arguments
     $result.fingerprint = $definition.RegistrationInfo.Version
@@ -92,21 +98,43 @@ def task_name(db_path: Path) -> str:
     return f"TechJobCrackerAgent-Discovery-{suffix}"
 
 
-def _fingerprint() -> str:
+def runtime_info(settings: Settings, catalog: str | None, executable: Path) -> dict:
+    from .discovery_service import _source_file
+
+    root = Path(__file__).resolve().parents[2]
+    revision = None
+    if (root / ".git").exists():
+        try:
+            revision = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=True, timeout=5
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    lock = root / "uv.lock"
     digest = hashlib.sha256()
-    package = resources.files("intent_job_agent")
-    for filename in (
-        "discovery.py",
-        "discovery_lock.py",
-        "discovery_schedule.py",
-        "discovery_service.py",
-        "discovery_store.py",
-        "discovery_windows_task.py",
-        "network_experience.py",
-        "workspace.py",
-    ):
-        digest.update(package.joinpath(filename).read_bytes())
-    return digest.hexdigest()[:16]
+    for module in sorted(Path(__file__).parent.glob("*.py")):
+        digest.update(module.name.encode())
+        digest.update(hashlib.sha256(module.read_bytes()).digest())
+    config = hashlib.sha256(json.dumps(settings.model_dump(mode="json"), sort_keys=True).encode())
+    for filename in (settings.discovery.boards_file, catalog):
+        if filename:
+            root_dir = Path(settings.storage.data_dir)
+            source = root_dir / filename
+            config.update(filename.encode())
+            config.update(
+                hashlib.sha256(_source_file(root_dir, filename).read_bytes()).digest()
+                if source.exists()
+                else b"missing"
+            )
+    info = dict(
+        revision=revision,
+        lock_sha256=hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else None,
+        code_sha256=digest.hexdigest(),
+        config_sha256=config.hexdigest(),
+        interpreter=str(executable),
+        database=task_name(Path(settings.storage.db_path)),
+    )
+    return info | {"fingerprint": hashlib.sha256(json.dumps(info, sort_keys=True).encode()).hexdigest()}
 
 
 def _interpreter() -> Path:
@@ -149,14 +177,25 @@ def _invoke(request: dict) -> dict:
 def manage(settings: Settings, operation: str, *, config: str, catalog: str | None = None) -> dict:
     settings.validate_storage_boundary()
     name = task_name(Path(settings.storage.db_path))
-    fingerprint = _fingerprint()
+    executable = _interpreter()
+    runtime = runtime_info(settings, catalog, executable) if operation != "disable" else {}
+    fingerprint = runtime.get("fingerprint")
     request = {"task_name": name, "operation": operation, "owner_marker": f"{TASK_SOURCE}/{name}"}
-    if operation in {"preview", "install"}:
+    if operation in {"preview", "install", "status"}:
         if operation == "install":
             settings.require_external("scheduled public job discovery")
-        executable = _interpreter()
         filename = str(Path(config).resolve())
-        arguments = ["-m", "intent_job_agent.workspace", "discovery", "tick", "--scheduled", "--config", filename]
+        arguments = [
+            "-m",
+            "intent_job_agent.workspace",
+            "discovery",
+            "tick",
+            "--scheduled",
+            "--expected-runtime",
+            fingerprint,
+            "--config",
+            filename,
+        ]
         if catalog:
             arguments.extend(["--catalog", catalog])
         now = datetime.now(UTC)
@@ -168,20 +207,37 @@ def manage(settings: Settings, operation: str, *, config: str, catalog: str | No
             working_directory=str(Path(filename).parent),
             start_boundary=boundary.isoformat(timespec="seconds"),
             fingerprint=fingerprint,
+            runtime=runtime,
             schedule=settings.discovery.schedule.model_dump(mode="json"),
         )
         if operation == "preview":
             return {key: value for key, value in request.items() if key != "owner_marker"}
-        if not configured_boards(settings, catalog):
+        if operation == "install" and not configured_boards(settings, catalog):
             raise InvariantError("Configure at least one public board before installing the discovery task")
-        if not executable.is_file() or executable.name.casefold() != "pythonw.exe":
+        if operation == "install" and (not executable.is_file() or executable.name.casefold() != "pythonw.exe"):
             raise InvariantError("Install the Windows discovery task from an environment with pythonw.exe")
     elif operation not in {"status", "disable"}:
         raise InvariantError("Unsupported Windows discovery task operation")
     observed = _invoke(request)
+    ticks = read_ticks(settings)
+    last = (ticks[0].get("runtime") or {}).get("fingerprint") if ticks else None
+    matches = (
+        bool(
+            observed.get("enabled")
+            and observed.get("action_count") == 1
+            and observed.get("other_enabled") == 0
+            and all(
+                observed.get(k) == request[k] for k in ("command", "argument_line", "working_directory", "fingerprint")
+            )
+        )
+        if observed["registered"] and runtime
+        else None
+    )
     return observed | {
         "task_name": name,
         "current_fingerprint": fingerprint,
-        "matches_version": observed.get("fingerprint") == fingerprint if observed["registered"] else None,
-        "ticks": read_ticks(settings),
+        "runtime": runtime,
+        "matches_version": matches,
+        "last_tick_matches": last == fingerprint if last and runtime else None,
+        "ticks": ticks,
     }

@@ -125,6 +125,7 @@ def run_tick(
     clock=_utc_now,
     monotonic=time.monotonic,
     wait=time.sleep,
+    runtime: dict | None = None,
 ) -> dict:
     store.settings.require_external("scheduled public job discovery")
     policy = store.settings.discovery.schedule
@@ -142,6 +143,8 @@ def run_tick(
             return {"status": "duplicate_slot", "slot": key}
         boards = _due_boards(store, sources, slot)
         report = {"slot": key, "missed_slots": missed, "due": len(boards), "deferred": 0, "status": "not_due"}
+        if runtime:
+            report["runtime"] = runtime
         if boards:
             token = FETCH_PREFLIGHT.set(RequestBudget(policy, monotonic, wait))
             try:
@@ -176,14 +179,14 @@ def configured_boards(settings: Settings, catalog_file: str | None) -> list[tupl
     ]
 
 
-def run_configured_tick(settings: Settings, catalog_file: str | None) -> dict:
+def run_configured_tick(settings: Settings, catalog_file: str | None, *, runtime: dict | None = None) -> dict:
     settings.require_external("scheduled public job discovery")
     if business_slot(_utc_now(), settings.discovery.schedule) is None:
         return {"status": "outside_window"}
     sources = configured_boards(settings, catalog_file)
     store = Store(settings.storage.db_path, settings)
     with closing(store.db), httpx.Client() as client:
-        return run_tick(store, sources, http_client=client)
+        return run_tick(store, sources, http_client=client, runtime=runtime)
 
 
 def read_ticks(settings: Settings) -> list[dict]:
@@ -203,7 +206,7 @@ def read_ticks(settings: Settings) -> list[dict]:
         ]
 
 
-def logged_tick(settings: Settings, catalog_file: str | None) -> int:
+def logged_tick(settings: Settings, catalog_file: str | None, expected: str | None = None) -> int:
     """Save the most recent scheduled task output without requiring a console."""
     from os import replace
     from tempfile import NamedTemporaryFile
@@ -215,11 +218,20 @@ def logged_tick(settings: Settings, catalog_file: str | None) -> int:
     settings.validate_storage_boundary()
     path = Path(settings.storage.db_path).resolve().with_suffix(".discovery-last-tick.json")
     path.parent.mkdir(parents=True, exist_ok=True)
+    runtime = {}
     try:
-        report = run_configured_tick(settings, catalog_file)
+        import sys
+
+        from .discovery_windows_task import runtime_info
+
+        runtime = runtime_info(settings, catalog_file, Path(sys.executable)) | {"expected": expected}
+        if not expected or runtime["fingerprint"] != expected:
+            raise InvariantError("Scheduled runtime mismatch. Review the discovery task before collecting.")
+        report = run_configured_tick(settings, catalog_file, runtime=runtime)
     except (InvariantError, OSError, ValueError, ValidationError) as error:
         report = {"status": "error", "error": str(error)}
     report.update(checked_at=ledger.stamp(_utc_now()))
+    report["runtime"] = runtime
     temp = None
     try:
         with NamedTemporaryFile(
