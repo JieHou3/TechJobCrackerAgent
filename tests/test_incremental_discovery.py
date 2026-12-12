@@ -164,19 +164,22 @@ def test_cross_source_link_reuses_legacy_id_and_keeps_unknown_query_keys(feed):
         synthetic=[posting(1, url=f"{old.url}&gh_src=x")],
         **{"synthetic-second": [posting(2, url=old.url), posting(3, url=old.url.replace("alpha", "beta"))]},
     )
-    assert kinds(report) == ["new_source", "new_source", "baseline"]
-    assert report["events"][1]["job_id"] == old.id
+    assert kinds(report) == ["new_source", "baseline", "baseline"]
+    assert report["events"][0]["job_id"] == old.id
+    assert report["events"][1]["job_id"] != old.id
+    assert old.id in report["events"][1]["possible_duplicates"]
     assert feed.store.job(old.id) == old
     assert feed.store.applications()[old.id]["status"] == "applied"
-    assert len(feed.store.jobs()) == 2
-    assert feed.count("analysis_queue") == 1
+    assert len(feed.store.jobs()) == 3
+    assert feed.count("analysis_queue") == 2
     feed.run(BOARD, SECOND, synthetic=[], **{"synthetic-second": [posting(2, url=old.url)]})
     feed.now += timedelta(minutes=31)
     feed.run(BOARD, SECOND)
-    assert feed.store.is_open(old)
+    assert not feed.store.is_open(old)
+    assert feed.store.is_open(feed.store.job(report["events"][1]["job_id"]))
 
 
-def test_company_scoped_req_unites_locations_but_not_same_title(feed):
+def test_company_scoped_req_suggests_group_without_collapsing_postings(feed):
     other = SECOND.model_copy(update={"company": "Synthetic"})
     board = BOARD.model_copy(update={"company": "Synthetic"})
     report = feed.run(
@@ -185,8 +188,9 @@ def test_company_scoped_req_unites_locations_but_not_same_title(feed):
         synthetic=[posting(1, req="RQ1"), posting(2, req="RQ2")],
         **{"synthetic-second": [posting(3, req="RQ1"), posting(4, req="RQ3")]},
     )
-    assert kinds(report) == ["baseline", "baseline", "new_source", "baseline"]
-    assert len(feed.store.jobs()) == 3
+    assert kinds(report) == ["baseline"] * 4
+    assert len(feed.store.jobs()) == 4
+    assert report["events"][0]["job_id"] in report["events"][2]["possible_duplicates"]
 
 
 def test_migration_rollback_and_retry(feed, monkeypatch):
@@ -259,3 +263,65 @@ def test_one_sweep_sees_legacy_writes_from_another_connection(feed):
     assert feed.store.db.execute("SELECT job_id FROM job_observations WHERE url=?", (legacy_url,)).fetchone()[0] == (
         "legacy-concurrent"
     )
+
+
+def test_shared_number_does_not_swallow_new_intern(feed):
+    director = posting(1, title="Sales Director", req="REQ-100")
+    intern = posting(2, title="ML Intern", req="REQ-100")
+    feed.run(synthetic=[director])
+    report = feed.run(synthetic=[director, intern])
+    assert kinds(report) == ["new"]
+    assert feed.store.job(report["events"][0]["job_id"]).title == "ML Intern"
+    assert feed.count("analysis_queue") == 2
+    assert not kinds(feed.run(synthetic=[intern, director]))
+
+
+def test_shared_official_url_is_ambiguous(feed):
+    from intent_job_agent.discovery_leads import _official_ids
+
+    url = "https://careers.example/jobs/42"
+    feed.run(synthetic=[posting(i, url=url, req="R") for i in range(2)])
+    assert len(_official_ids(feed.store.db)[url]) == 2
+    assert feed.count("analysis_queue") == 2
+
+
+def test_same_post_across_filters_distinct_tenants(feed):
+    first = feed.run(synthetic=[posting(1)])
+    narrow = BOARD.model_copy(update={"title_include": ("ML",)})
+    feed.run(narrow, SECOND, **{"synthetic-second": [posting(1)]})
+    assert feed.count("job_observations") == 3
+    assert len(feed.store.jobs()) == 2
+    assert feed.count("analysis_queue") == 2
+    assert feed.store.is_open(feed.store.job(first["events"][0]["job_id"]))
+
+
+@pytest.mark.parametrize("count,req", [(731, "batch"), (37, "XR-773")])
+def test_dense_number_collision_and_reverse_replay(feed, count, req):
+    rows = [posting(i, req=req, title=f"Team {i}") for i in range(count)]
+    report = feed.run(synthetic=rows)
+    assert len({e["job_id"] for e in report["events"]}) == count
+    assert all(len(e["possible_duplicates"]) <= 5 for e in report["events"])
+    assert not kinds(feed.run(synthetic=rows[::-1]))
+    assert feed.count("analysis_queue") == count
+
+
+def test_shared_link_does_not_claim_unbound_legacy_application(feed):
+    url = "https://careers.example/jobs/999"
+    old = Job(id="historical", title="ML Engineer", tags=[], url=url)
+    feed.store.add_job(old)
+    feed.store.list_applications([old.id], "2026-01-05")
+    feed.store.set_application_status([old.id], "applied", by_user=True)
+    feed.run(synthetic=[posting(2, url=url), posting(1, url=url)])
+    assert feed.count("jobs") == 3
+    assert feed.count("analysis_queue") == 2
+    assert feed.store.applications()[old.id]["status"] == "applied"
+
+
+def test_history_collision_is_reported_without_rewriting_observations(feed):
+    feed.run(synthetic=[posting(1), posting(2)])
+    db = feed.store.db
+    with db:
+        db.execute("UPDATE job_observations SET job_id=(SELECT min(job_id) FROM job_observations)")
+    report = feed.run()
+    assert report["sources"][0]["identity_repair_required"] == 1
+    assert db.execute("SELECT count(DISTINCT job_id) FROM job_observations").fetchone()[0] == 1

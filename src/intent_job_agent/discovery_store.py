@@ -7,10 +7,11 @@ import json
 import os
 import sqlite3
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import closing, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from itertools import islice
 from pathlib import Path
 from tempfile import mkstemp
 from typing import TYPE_CHECKING, Literal
@@ -203,21 +204,32 @@ class Identity:
     """Strong keys keep legacy IDs intact. An ambiguous match stays distinct and needs review."""
 
     def __init__(self, store: Store):
-        self.urls: dict[str, set[str]] = defaultdict(set)
-        self.reqs: dict[tuple[str, str], set[str]] = defaultdict(set)
-        self.titles: dict[tuple[str, str], set[str]] = defaultdict(set)
+        self.urls: dict[str, dict[str, None]] = defaultdict(dict)
+        self.reqs: dict[tuple[str, str], dict[str, None]] = defaultdict(dict)
+        self.titles: dict[tuple[str, str], dict[str, None]] = defaultdict(dict)
         self.temporary_titles: list[tuple[tuple[str, str], str]] = []
         self.rebuild_after_source = False
+        # A URL can attach a legacy row once. Never let it collapse two official postings.
+        bound = set()
+        self.conflicts = set()
+        for job_id, count in store.db.execute(
+            "SELECT job_id, count(DISTINCT post_id) FROM job_observations GROUP BY job_id"
+        ):
+            bound.add(job_id)
+            if count > 1:
+                self.conflicts.add(job_id)
         self.jobs = {job.id: job for job in store.jobs()}
         for job in self.jobs.values():
             self.add(job, job.id)
         for row in store.db.execute("SELECT job_id,url FROM discovery_job_links"):
-            self.urls[row["url"]].add(row["job_id"])
+            self.urls[row["url"]][row["job_id"]] = None
         for row in store.db.execute("""
             SELECT o.job_id, o.requisition, s.company, s.board
             FROM job_observations o JOIN discovery_sources s USING (scope) WHERE o.requisition IS NOT NULL
         """):
-            self.reqs[_text(row["company"] or row["board"]).casefold(), row["requisition"]].add(row["job_id"])
+            self.reqs[_text(row["company"] or row["board"]).casefold(), row["requisition"]][row["job_id"]] = None
+        self.unbound = self.jobs.keys() - bound
+        self.shared_links: set[str] = set()
         self.applied = {job_id for job_id, row in store.applications().items() if row["status"] == "applied"}
 
     @staticmethod
@@ -229,36 +241,44 @@ class Identity:
 
     def add(self, job: Job, job_id: str) -> None:
         for url in self.links(job):
-            self.urls[url].add(job_id)
+            self.urls[url][job_id] = None
         if (req := job.attributes.get("requisition_id")) and job.company:
-            self.reqs[_text(job.company).casefold(), req].add(job_id)
+            self.reqs[_text(job.company).casefold(), req][job_id] = None
         if job.company:
             key = (_text(job.company).casefold(), _text(job.title).casefold())
             canonical = self.jobs[job_id]
             canonical_key = (_text(canonical.company).casefold(), _text(canonical.title).casefold())
             if key != canonical_key and job_id not in self.titles[key]:
                 self.temporary_titles.append((key, job_id))
-            self.titles[key].add(job_id)
+            self.titles[key][job_id] = None
 
     def resolve(self, job: Job) -> tuple[str, list[str]]:
         if job.id in self.jobs:
             return job.id, []
-        by_url = {known for link in self.links(job) for known in self.urls.get(link, ())}
-        req = job.attributes.get("requisition_id", "")
-        by_req = self.reqs.get((_text(job.company).casefold(), req), set())
-        strong = by_url | by_req
-        # Conflicting official requisitions sharing a link are ambiguous.
-        if req and any(self.jobs[known].attributes.get("requisition_id") not in {None, req} for known in by_url):
-            return job.id, sorted(strong)[:5]
-        if len(strong) == 1:
-            return next(iter(strong)), []
-        if not strong:
-            strong = self.titles.get((_text(job.company).casefold(), _text(job.title).casefold()), set())
-            if req:
-                strong = {
-                    job_id for job_id in strong if self.jobs[job_id].attributes.get("requisition_id") in {None, req}
-                }
-        return job.id, sorted(strong)[:5]
+        # Limit each lookup before combining buckets: a placeholder can occur thousands of times.
+        links = self.links(job)
+        by_url = {known for link in links for known in islice(self.urls.get(link, ()), 5)}
+        company = _text(job.company).casefold()
+        req = job.attributes.get("requisition_id")
+        if len(by_url) == 1 and self.shared_links.isdisjoint(links):
+            known = next(iter(by_url))
+            old = self.jobs[known]
+            if (
+                known in self.unbound
+                and not old.attributes.get("greenhouse_post_id")
+                and not old.attributes.get("avature_job_id")
+                and (not old.company or not company or _text(old.company).casefold() == company)
+                and (not req or old.attributes.get("requisition_id") in {None, req})
+            ):
+                return known, []
+        hints = by_url
+        if req:
+            hints.update(islice(self.reqs.get((company, req), ()), 5))
+        if not hints:
+            for known in islice(self.titles.get((company, _text(job.title).casefold()), ()), 5):
+                if not req or self.jobs[known].attributes.get("requisition_id") in {None, req}:
+                    hints.add(known)
+        return job.id, sorted(hints)[:5]
 
 
 class IdentityCache:
@@ -285,7 +305,7 @@ class IdentityCache:
             self.identity = None
             return
         for key, job_id in self.identity.temporary_titles:
-            self.identity.titles[key].discard(job_id)
+            self.identity.titles[key].pop(job_id, None)
         self.identity.temporary_titles.clear()
         self.generation = self._generation()
 
@@ -363,6 +383,7 @@ def _observe(
         job_id, possible_duplicates = related["job_id"], []
     else:
         job_id, possible_duplicates = identity.resolve(job)
+    identity.unbound.discard(job_id)
     new = job_id not in identity.jobs
     if new:
         identity.jobs[job_id] = job
@@ -515,6 +536,9 @@ def ingest_result(
                 report["status"] = "superseded"
             else:
                 identity = identity_cache.current() if identity_cache else Identity(store)
+                if identity.unbound:
+                    counts = Counter(link for job in result.jobs for link in identity.links(job))
+                    identity.shared_links = {link for link, count in counts.items() if count > 1}
                 for job in result.jobs:
                     _observe(
                         store,
@@ -528,6 +552,8 @@ def ingest_result(
                         job.id in result.detail_deferred,
                         source["company"] or source["board"],
                     )
+                if identity.conflicts:
+                    report["identity_repair_required"] = len(identity.conflicts)
                 _notice_absences(db, run_id, key, at, store.settings.discovery.missing_grace_minutes)
                 db.execute(
                     "UPDATE discovery_sources SET last_complete_run=?,last_complete_at=? WHERE scope=?",
