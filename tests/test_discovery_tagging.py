@@ -135,3 +135,38 @@ def test_cached_selection_marks_old_versions_and_preserves_number(feed):
     [previous] = box._apply_postings({job.id: {"status": "pending"}})
     assert not previous.offered and not previous.listed
     assert previous.listings[0].id == job.id
+
+
+def test_incremental_claim_expires_and_fences_old_worker(feed, monkeypatch):
+    from intent_job_agent import discovery_tagging as tagging
+
+    box = toolbox(feed)
+    feed.run(synthetic=[posting(42)])
+    monkeypatch.setattr(tagging, "_now", lambda: 1000)
+    [first] = box.list_untagged_jobs(brief=True, claim=True)["jobs"]
+    assert box.list_untagged_jobs(brief=True, claim=True)["jobs"] == []
+    jid = first["job_id"]
+    with pytest.raises(InvariantError, match="claim"):
+        box.submit_job_tags(jid, TAGS, analysis_version=first["analysis_version"])
+    monkeypatch.setattr(tagging, "_now", lambda: 99999)
+    [second] = box.list_untagged_jobs(brief=True, claim=True)["jobs"]
+    assert second["claim_id"] != first["claim_id"]
+    with pytest.raises(InvariantError, match="claim"):
+        box.submit_job_tags(jid, TAGS, analysis_version=first["analysis_version"], claim_id=first["claim_id"])
+    for _ in range(2):
+        box.submit_job_tags(jid, TAGS, analysis_version=second["analysis_version"], claim_id=second["claim_id"])
+    assert box.get_fetch_status()["tagged_today"] == 1
+    assert box.list_untagged_jobs(brief=True, claim=True)["jobs"] == []
+
+
+def test_new_version_does_not_wait_for_old_claim(feed):
+    box = toolbox(feed)
+    feed.run(synthetic=[posting(42)])
+    [first] = box.list_untagged_jobs(brief=True, claim=True)["jobs"]
+    feed.run(synthetic=[posting(42, text="Different content")])
+    [second] = box.list_untagged_jobs(brief=True, claim=True)["jobs"]
+    assert second["analysis_version"] != first["analysis_version"]
+    with pytest.raises(InvariantError):
+        box.submit_job_tags(
+            first["job_id"], TAGS, analysis_version=second["analysis_version"], claim_id=first["claim_id"]
+        )

@@ -16,7 +16,9 @@ You tag job postings for a job-intent agent. You are given a list of job ids. Ta
      them; check every other suggestion against the posting and drop the ones it does not support.
    - Add what the posting states for the other dimensions. When a dimension is unclear, leave it out; never guess.
    - Call `submit_job_tags` with the full list of tags (dimension.key, location as location.country.city).
-   - If show_job returned analysis_version, send it with submit_job_tags. If the version changed, re-read the current
+   - When given a claim_id, check the assigned analysis_version against show_job before tagging. Pass both
+     claim_id and analysis_version to submit_job_tags. Skip stale, expired or rejected claims without retrying.
+   - For an unclaimed job, if show_job returned analysis_version, send it with submit_job_tags. If the version changed, re-read the current
      job and regenerate the tags once. If tags are invalid, correct them and retry once.
 3. Reply with one line per job: `job_id: N tags` plus any new keys the tool reported, then `skipped: ...` if any.
    Nothing else.

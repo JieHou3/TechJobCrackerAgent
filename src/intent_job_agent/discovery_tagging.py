@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+import uuid
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
@@ -78,7 +80,79 @@ def candidates(store: Store, versions: dict[str, Current]) -> list[Job]:
     return list(jobs.values())
 
 
-def set_tags(store: Store, job_id: str, tags: list[str], expected: str | None) -> tuple[Job, dict]:
+def _now():
+    return int(time.time())
+
+
+def _has_claims(store):
+    return store.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='discovery_claims'").fetchone()
+
+
+def claim_batch(store, ranked, limit):
+    """Atomically reserve current discovery versions. A reservation is not a model invocation."""
+    with store.exclusive():
+        store.db.execute("""CREATE TABLE IF NOT EXISTS discovery_claims(
+            claim_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, version TEXT NOT NULL,
+            analyzer TEXT NOT NULL, started INTEGER NOT NULL, expires INTEGER NOT NULL,
+            completed INTEGER)""")
+        store.db.execute("""CREATE INDEX IF NOT EXISTS discovery_claim_version
+            ON discovery_claims(job_id,version,analyzer,expires)""")
+        now = _now()
+        active = {
+            (job, version)
+            for job, version in store.db.execute(
+                """SELECT job_id,version FROM discovery_claims WHERE analyzer=? AND completed IS NULL AND expires>?
+            ORDER BY rowid""",
+                (ANALYZER_VERSION, now),
+            )
+        }
+        versions = current_versions(store)
+        active = {job for job, version in active if job in versions and versions[job].version == version}
+        remaining = store.settings.tagging.daily_budget - store.tagged_on(date.today().isoformat()) - len(active)
+        tagged = store.tagged_ids()
+        shown = store.shown_job_ids()
+        listed = []
+        claims = {}
+        for job, pre in ranked:
+            if len(listed) >= min(limit, remaining):
+                break
+            if job.id in active or job.id in shown:
+                continue
+            current = versions.get(job.id)
+            if current:
+                if not current.payload or current.version != _version(job):
+                    continue
+                if job.id in tagged and current.version == _version(store.job(job.id)):
+                    continue
+                token = uuid.uuid4().hex
+                expires = now + store.settings.discovery.claim_seconds
+                store.db.execute(
+                    "INSERT INTO discovery_claims VALUES(?,?,?,?,?,?,NULL)",
+                    (token, job.id, current.version, ANALYZER_VERSION, now, expires),
+                )
+                claims[job.id] = {"claim_id": token, "analysis_version": current.version, "expires_at": expires}
+            elif job.id in tagged:
+                continue
+            listed.append((job, pre))
+        return listed, claims
+
+
+def _check_claim(store, job_id, current, claim_id, expected):
+    row = None
+    if current and _has_claims(store):
+        row = store.db.execute(
+            """SELECT claim_id FROM discovery_claims
+            WHERE job_id=? AND version=? AND analyzer=? AND expires>? AND completed IS NULL
+            ORDER BY rowid DESC LIMIT 1""",
+            (job_id, current.version, ANALYZER_VERSION, _now()),
+        ).fetchone()
+    if (row and (row[0] != claim_id or expected is None)) or (claim_id is not None and not row):
+        raise InvariantError("Missing, expired or superseded analysis claim")
+
+
+def set_tags(
+    store: Store, job_id: str, tags: list[str], expected: str | None, claim_id: str | None = None
+) -> tuple[Job, dict]:
     with store.exclusive():
         stored = store.job(job_id)
         current = current_versions(store, job_id).get(job_id)
@@ -88,6 +162,7 @@ def set_tags(store: Store, job_id: str, tags: list[str], expected: str | None) -
             raise InvariantError("Current job details are still pending")
         if current and current.status == "tagged" and current.version == _version(stored) and expected is not None:
             return stored, {"analysis_version": expected, "already_tagged": True}
+        _check_claim(store, job_id, current, claim_id, expected)
         if current:
             if job_id in store.shown_job_ids():
                 raise InvariantError(f"Job {job_id} was already shown; use a misread correction")
@@ -101,6 +176,8 @@ def set_tags(store: Store, job_id: str, tags: list[str], expected: str | None) -
             store.untag(job_id)
             store.add_job(current.job(job_id))
         saved = store.set_job_tags(job_id, tags)
+        if claim_id:
+            store.db.execute("UPDATE discovery_claims SET completed=? WHERE claim_id=?", (_now(), claim_id))
         if current is None:
             return saved, {}
         store.db.execute(

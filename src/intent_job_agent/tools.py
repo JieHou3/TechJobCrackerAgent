@@ -878,7 +878,9 @@ class Toolbox:
         return Guard.local(self.data_dir).report()
 
     @_tool("prepare")
-    def list_untagged_jobs(self, limit: int | None = None, day: str | None = None, brief: bool = False) -> dict:
+    def list_untagged_jobs(
+        self, limit: int | None = None, day: str | None = None, brief: bool = False, claim: bool = False
+    ) -> dict:
         """Jobs to tag next, best first by the current intent, within today's tagging budget. Jobs whose
         confidently read fields break a hard constraint are held back (counted, not listed). Each job carries
         suggested tags to start from; `brief` lists only ids, titles and companies (to hand out to taggers)."""
@@ -891,13 +893,17 @@ class Toolbox:
         )
         tagged_today = self.store.tagged_on(day)
         remaining = max(0, self.settings.tagging.daily_budget - tagged_today)
+        claims = {}
         listed = ranked[: min(limit, remaining)]
+        if claim and versions:
+            listed, claims = discovery_tagging.claim_batch(self.store, ranked, min(limit, remaining))
         result = {
             "jobs": [
                 {
                     "job_id": j.id,
                     "title": j.title,
                     "company": j.company,
+                    **claims.get(j.id, {}),
                     **({} if brief else {"description": _job_text(j), **self._suggestions(j, pre)}),
                 }
                 for j, pre in listed
@@ -921,10 +927,12 @@ class Toolbox:
         }
 
     @_tool("prepare")
-    def submit_job_tags(self, job_id: str, tags: list[str], analysis_version: str | None = None) -> dict:
+    def submit_job_tags(
+        self, job_id: str, tags: list[str], analysis_version: str | None = None, claim_id: str | None = None
+    ) -> dict:
         """Set tags of an unshown job. For changed postings pass the analysis_version from show_job."""
         canonical, new_keys = normalize_tags(self.store.vocabulary(), tags)
-        job, version = discovery_tagging.set_tags(self.store, job_id, canonical, analysis_version)
+        job, version = discovery_tagging.set_tags(self.store, job_id, canonical, analysis_version, claim_id)
         return {"job_id": job.id, "tags": job.tags, "new_keys": new_keys} | version
 
     @_tool("prepare")
