@@ -134,6 +134,9 @@ def main(argv=None) -> int:
     run = operations.add_parser("run", help="perform one collection pass")
     status = operations.add_parser("status", help="read the latest or specified run without network access")
     plan = operations.add_parser("plan", help="preview public source inventory and nationwide searches")
+    contract = operations.add_parser("contract", help="check saved public employer pages without fetching them")
+    for field in ("--catalog", "--company", "--file"):
+        contract.add_argument(field, required=True)
     for command in (run, plan):
         command.add_argument("--catalog", help="source catalog YAML within the configured data directory")
     imports = operations.add_parser("import-linkedin", help="import a local file of LinkedIn posting links or alerts")
@@ -172,6 +175,7 @@ def main(argv=None) -> int:
     audit.add_argument("--file", required=True, help="local JSON holdout within the configured data directory")
     for command in (
         run,
+        contract,
         status,
         plan,
         imports,
@@ -221,6 +225,11 @@ def main(argv=None) -> int:
                     else read_curated(settings, args.source, args.limit)
                 )
                 print(json.dumps(report))
+                return 0
+            if args.operation == "contract":
+                from .discovery_contract import check_contract
+
+                print(json.dumps(check_contract(settings, args.catalog, args.company, args.file)))
                 return 0
             if args.operation == "repair":
                 from .discovery_repair import build_copy, repair_plan, verify_copy

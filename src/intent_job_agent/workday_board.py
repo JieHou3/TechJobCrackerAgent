@@ -111,6 +111,22 @@ def _card(board: Board, company: str, item: dict) -> Job:
     )
 
 
+def accept_page(board, company, jobs, expected, response):
+    total = response.get("total")
+    if type(total) is not int or total < 0 or (expected is not None and total != expected):
+        raise DiscoveryError("Workday total is invalid or changed during pagination")
+    expected = total
+    rows = _objects(response.get("jobPostings", [] if total == 0 else None), "jobPostings")
+    if len(rows) > PAGE_SIZE or len(jobs) + len(rows) > total or (not rows and len(jobs) < total):
+        raise DiscoveryError("Workday page length conflicts with the reported board total")
+    for item in rows:
+        job = _card(board, company, item)
+        if job.id in jobs:
+            raise DiscoveryError("Workday pagination repeated postings")
+        jobs[job.id] = job
+    return total
+
+
 @parsed_response
 def list_board(
     board: Board,
@@ -133,18 +149,7 @@ def list_board(
             timeout,
             {"appliedFacets": {}, "limit": PAGE_SIZE, "offset": len(jobs), "searchText": ""},
         )
-        total = response.get("total")
-        if type(total) is not int or total < 0 or (expected is not None and total != expected):
-            raise DiscoveryError("Workday total is invalid or changed during pagination")
-        expected = total
-        rows = _objects(response.get("jobPostings", [] if total == 0 else None), "jobPostings")
-        if len(rows) > PAGE_SIZE or len(jobs) + len(rows) > total or (not rows and len(jobs) < total):
-            raise DiscoveryError("Workday page length conflicts with the reported board total")
-        for item in rows:
-            job = _card(board, company, item)
-            if job.id in jobs:
-                raise DiscoveryError("Workday pagination repeated postings")
-            jobs[job.id] = job
+        total = expected = accept_page(board, company, jobs, expected, response)
         on_page()
         if len(jobs) == total:
             return list(jobs.values())
