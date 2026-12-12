@@ -161,6 +161,9 @@ def main(argv=None) -> int:
     coverage.add_argument("--catalog")
     coverage.add_argument("--day", help="date in the configured timezone (YYYY-MM-DD)")
     coverage.add_argument("--format", choices=("json", "html"), default="json")
+    repair = operations.add_parser("repair", help="inspect historical pilot identities")
+    repair.add_argument("action", choices=("plan",))
+    repair.add_argument("--backup", action="store_true", help="save a new isolated SQLite snapshot")
     audit = operations.add_parser("audit", help="compare independent holdout observations with official records")
     audit.add_argument("--file", required=True, help="local JSON holdout within the configured data directory")
     for command in (
@@ -176,6 +179,7 @@ def main(argv=None) -> int:
         schedule,
         eligibility,
         coverage,
+        repair,
         audit,
     ):
         selection = command.add_mutually_exclusive_group()
@@ -213,6 +217,11 @@ def main(argv=None) -> int:
                     else read_curated(settings, args.source, args.limit)
                 )
                 print(json.dumps(report))
+                return 0
+            if args.operation == "repair":
+                from .discovery_repair import repair_plan
+
+                print(json.dumps(repair_plan(settings, backup=args.backup)))
                 return 0
             if args.operation == "audit":
                 from .discovery_audit import read_audit

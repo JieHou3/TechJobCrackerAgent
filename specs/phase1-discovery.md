@@ -168,7 +168,7 @@ P1.4b 的标签读取使用当前完整岗位版本；提交携带版本并在�
 
 只读 discovery-status skill 通过 get_discovery_coverage 查看运行与缺口，不隐式触发抓取或恢复人工暂停。
 
-CLI 复用 discovery run、tick、status、coverage、audit、eligibility 等入口。手动与定时采集共用服务，JSON 与本地 HTML 供审阅和 Phase 2 消费。新增修复入口仅用于受控维护，定时任务不能执行修复或切换数据库。
+CLI 复用 discovery run、tick、status、coverage、audit、eligibility 等入口。手动与定时采集共用服务，JSON 与本地 HTML 供审阅和 Phase 2 消费。discovery repair plan 只读盘点隔离的 discovery-pilot/discovery.sqlite，报告独立发布、冲突成员、历史引用数量、缺失版本和运行水位。显式 --backup 通过 SQLite 备份接口在同目录 repair-snapshots 下创建唯一副本，比较盘点结果并返回 SHA-256。定时任务不能执行修复或切换数据库。
 
 公开代码和样例使用合成身份与公开来源元数据。真实偏好、岗位正文快照、个人反馈、凭据和运行档案存本地忽略目录。代理不得读取 profile.json 或 .env。运行程序可按既有秘密管理方式读取它所需的 key，日志仅显示是否配置。
 
