@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+import tempfile
+import time
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
@@ -247,7 +250,67 @@ def assess(job: Job, facts: EligibilityFacts, *, detail_current: bool = True) ->
     }
 
 
-def read_eligibility(settings: Settings, facts_file: str | None, limit: int) -> dict:
+def _page(db, settings, facts, cursor, limit):
+    base = Path(settings.storage.data_dir).resolve()
+    folder = base / "eligibility-pages"
+    if folder.is_symlink() or folder.resolve() != folder:
+        raise InvariantError("Invalid eligibility snapshot directory")
+    context = [str(Path(settings.storage.db_path).resolve()), facts.fingerprint, RULE_VERSION]
+    now = int(time.time())
+    ttl = settings.discovery.eligibility_snapshot_seconds
+    error = "Invalid or expired eligibility cursor. Start a new review."
+    if cursor is None:
+        rows = [
+            dict(row)
+            for row in db.execute("""
+            WITH current AS (
+                SELECT o.*, row_number() OVER (PARTITION BY o.post_id
+                    ORDER BY o.last_seen_run DESC, o.detail_pending, o.scope) AS rank
+                FROM job_observations o
+            )
+            SELECT o.job_id,o.post_id,o.url,o.scope,o.detail_pending,o.version_hash,o.first_seen_at,
+                   count(*) OVER (PARTITION BY o.job_id) AS paths,
+                   json_extract(j.data,'$.title') AS title,json_extract(j.data,'$.company') AS company
+            FROM current o JOIN jobs j ON j.id=o.job_id
+            WHERE o.rank=1 AND o.state='active' ORDER BY o.first_seen_at DESC,o.post_id""")
+        ]
+        if len(rows) <= limit:
+            return rows, len(rows), None
+        folder.mkdir(exist_ok=True)
+        for old in folder.glob("page-*.json"):
+            if re.fullmatch(r"page-[0-9a-f]{64}", old.stem) and old.is_file() and not old.is_symlink():
+                try:
+                    if now - old.stat().st_mtime > ttl and hashlib.sha256(old.read_bytes()).hexdigest() == old.stem[5:]:
+                        old.unlink()
+                except OSError:
+                    pass
+        raw = json.dumps([context, now, rows], separators=(",", ":")).encode()
+        digest = hashlib.sha256(raw).hexdigest()
+        path = folder / ("page-" + digest + ".json")
+        if not path.exists():
+            with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
+                tmp.write(raw)
+            Path(tmp.name).replace(path)
+        offset = 0
+    else:
+        match = re.fullmatch(r"([a-f0-9]{64})-([1-9][0-9]{0,9})", cursor)
+        if not match:
+            raise InvariantError(error)
+        digest, offset = match[1], int(match[2])
+        path = folder / ("page-" + digest + ".json")
+        if path.is_symlink() or not path.is_file():
+            raise InvariantError(error)
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise InvariantError(error)
+        original, created, rows = json.loads(raw)
+        if original != context or not 0 <= now - created < ttl or offset >= len(rows):
+            raise InvariantError(error)
+    end = offset + limit
+    return rows[offset:end], len(rows), f"{digest}-{end}" if end < len(rows) else None
+
+
+def read_eligibility(settings: Settings, facts_file: str | None, limit: int, *, cursor: str | None = None) -> dict:
     if not 1 <= limit <= 1000:
         raise InvariantError("Eligibility limit must be from 1 to 1000")
     settings.validate_storage_boundary()
@@ -257,7 +320,14 @@ def read_eligibility(settings: Settings, facts_file: str | None, limit: int) -> 
         if path.suffix.lower() not in {".yaml", ".yml"} or path.stat().st_size > 8192:
             raise InvariantError("Expected a local YAML eligibility-facts file of at most 8 KiB")
         facts = EligibilityFacts.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
-    result = {"results": [], "counts": {}, "rules_version": RULE_VERSION, "facts_fingerprint": facts.fingerprint}
+    result = {
+        "results": [],
+        "counts": {},
+        "total": 0,
+        "next_cursor": None,
+        "rules_version": RULE_VERSION,
+        "facts_fingerprint": facts.fingerprint,
+    }
     db_path = Path(settings.storage.db_path).resolve()
     if not db_path.exists():
         return result
@@ -266,24 +336,19 @@ def read_eligibility(settings: Settings, facts_file: str | None, limit: int) -> 
         db.execute("BEGIN")
         if not ledger.installed(db):
             return result
-        rows = db.execute(
-            """WITH current AS (
-                SELECT o.*, row_number() OVER (PARTITION BY o.post_id
-                    ORDER BY o.last_seen_run DESC, o.detail_pending, o.scope, o.post_id) AS rank
-                FROM job_observations o
-            )
-            SELECT o.job_id,o.post_id,o.url,o.scope,o.detail_pending,o.version_hash,o.first_seen_at,
-                   count(*) OVER (PARTITION BY o.job_id) AS paths,
-                   CASE WHEN o.detail_pending=0 THEN v.data END AS current_data,
-                   j.data AS fallback_data
-            FROM current o JOIN jobs j ON j.id=o.job_id
-            LEFT JOIN job_versions v USING (scope,post_id,version_hash)
-            WHERE o.rank=1 AND o.state='active' ORDER BY o.first_seen_at DESC,o.post_id LIMIT ?""",
-            (limit,),
-        )
+        rows, total, next_cursor = _page(db, settings, facts, cursor, limit)
+        result.update(total=total, next_cursor=next_cursor)
         for row in rows:
-            data = row["current_data"]
-            job = Job.model_validate_json(data or row["fallback_data"])
+            version = db.execute(
+                "SELECT data FROM job_versions WHERE scope=? AND post_id=? AND version_hash=?",
+                (row["scope"], row["post_id"], row["version_hash"]),
+            ).fetchone()
+            data = version[0] if version and not row["detail_pending"] else None
+            job = (
+                Job.model_validate_json(data)
+                if data
+                else Job(id=row["job_id"], title=row["title"], company=row["company"], tags=[])
+            )
             evidence = assess(job, facts, detail_current=bool(data))
             result["results"].append(
                 {

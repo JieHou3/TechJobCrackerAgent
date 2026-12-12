@@ -153,3 +153,39 @@ def test_unqualified_ca_is_not_proof_of_country():
 
 def test_unstated_sponsorship_stays_unknown():
     assert states(assess(role(), candidate(needs_future_sponsorship=True)))["future_sponsorship"] == "review"
+
+
+def test_frozen_pages_survive_changes_and_exhaust_2501_jobs(feed):
+    rows = [posting(i, title=f"Intern {i}") for i in range(2501)]
+    feed.run(synthetic=rows)
+    config = feed.store.settings
+    first = read_eligibility(config, None, 1000)
+    assert first["total"] == 2501
+    rows[0] = posting(0, title="Changed")
+    feed.run(synthetic=[posting(3000, title="Inserted"), *rows])
+    second = read_eligibility(config, None, 1000, cursor=first["next_cursor"])
+    last = read_eligibility(config, None, 1000, cursor=second["next_cursor"])
+    assert [len(page["results"]) for page in (first, second, last)] == [1000, 1000, 501]
+    assert last["next_cursor"] is None
+    all_rows = [r for page in (first, second, last) for r in page["results"]]
+    assert len({r["post_id"] for r in all_rows}) == 2501
+    assert {r["title"] for r in all_rows} == {f"Intern {i}" for i in range(2501)}
+    assert read_eligibility(config, None, 1)["results"][0]["title"] == "Inserted"
+
+
+def test_reject_foreign_expired_or_invalid_cursor(feed, monkeypatch):
+    import pytest
+
+    from intent_job_agent import discovery_eligibility as module
+    from intent_job_agent.domain import InvariantError
+
+    feed.run(synthetic=[posting(1), posting(2)])
+    config = feed.store.settings
+    cursor = read_eligibility(config, None, 1)["next_cursor"]
+    (feed.store.path.parent / "facts.yaml").write_text("needs_future_sponsorship: true")
+    for bad, facts in [(cursor, "facts.yaml"), ("../x", None)]:
+        with pytest.raises(InvariantError):
+            read_eligibility(config, facts, 1, cursor=bad)
+    monkeypatch.setattr(module.time, "time", lambda: 10**11)
+    with pytest.raises(InvariantError):
+        read_eligibility(config, None, 1, cursor=cursor)

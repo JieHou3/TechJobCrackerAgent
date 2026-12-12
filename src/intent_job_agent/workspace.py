@@ -156,6 +156,7 @@ def main(argv=None) -> int:
     ticks = operations.add_parser("ticks", help="view recent local discovery slots")
     eligibility = operations.add_parser("eligibility", help="review current job qualifications and quoted evidence")
     eligibility.add_argument("--facts", help="optional YAML facts within the configured data directory")
+    eligibility.add_argument("--cursor", help="next_cursor from the previous eligibility page")
     eligibility.add_argument("--limit", type=int, default=100)
     coverage = operations.add_parser("coverage", help="render daily discovery coverage without network access")
     coverage.add_argument("--catalog")
@@ -250,7 +251,7 @@ def main(argv=None) -> int:
             if args.operation == "eligibility":
                 from .discovery_eligibility import read_eligibility
 
-                print(json.dumps(read_eligibility(settings, args.facts, args.limit)))
+                print(json.dumps(read_eligibility(settings, args.facts, args.limit, cursor=args.cursor)))
                 return 0
             if args.operation == "schedule":
                 from .discovery_windows_task import manage

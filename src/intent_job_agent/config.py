@@ -56,6 +56,7 @@ class DiscoverySchedule(_Section):
 
 
 class Discovery(_Section):
+    eligibility_snapshot_seconds: int = Field(default=86400, ge=60)
     schedule: DiscoverySchedule = Field(default_factory=DiscoverySchedule)
     timeout_seconds: float
     boards_file: str
