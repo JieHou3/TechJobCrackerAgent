@@ -15,6 +15,7 @@ from .config import DiscoverySchedule, Settings
 from .discovery_latency import read_timings, summarize_timings
 from .discovery_service import _configured_sources
 from .discovery_store import installed, scope_key, stamp
+from .discovery_timing import evidence, week
 from .source_catalog import ROLE_TITLES, plan_queries
 
 
@@ -160,6 +161,9 @@ def read_coverage(
     end = stamp(datetime.combine(day + timedelta(days=1), time.min, zone))
     recent = stamp(datetime.combine(day - timedelta(days=6), time.min, zone))
     path = Path(settings.storage.db_path).resolve()
+    intervals = {scope_key(b): policy.default_interval_minutes for b in boards}
+    intervals.update({scope_key(b): s.interval_minutes for s in catalog.sources if (b := s.to_board()) is not None})
+    events_by_tick = []
     history = {
         "latest": {},
         "complete": set(),
@@ -174,6 +178,8 @@ def read_coverage(
             db.row_factory = Row
             db.execute("BEGIN")
             history = _read_history(db, start, end, recent, zone)
+            if _has_table(db, "discovery_ticks") and installed(db):
+                events_by_tick = evidence(db, recent, end, intervals)
 
     def observed(scope: str | None) -> dict:
         return (
@@ -259,6 +265,7 @@ def read_coverage(
         "search_cells": cells,
         "planned_geographies": plan["states_and_dc"] + plan["location_fallbacks"],
         "publication_to_discovery": summarize_timings(history["timings"], {scope_key(board) for board in boards}),
+        "weekly_execution": week(day, clock.astimezone(UTC), policy, intervals, events_by_tick),
         "schedule_evidence": _schedule_evidence(history, day, clock, policy, zone),
     }
 

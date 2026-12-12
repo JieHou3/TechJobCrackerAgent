@@ -145,6 +145,7 @@ def run_tick(
         report = {"slot": key, "missed_slots": missed, "due": len(boards), "deferred": 0, "status": "not_due"}
         if runtime:
             report["runtime"] = runtime
+            report["intervals"] = {ledger.scope_key(board): minutes for board, minutes, _ in sources}
         if boards:
             token = FETCH_PREFLIGHT.set(RequestBudget(policy, monotonic, wait))
             try:

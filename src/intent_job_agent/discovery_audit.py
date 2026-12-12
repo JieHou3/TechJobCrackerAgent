@@ -18,6 +18,7 @@ from .discovery import _url
 from .discovery_leads import PRIVATE_QUERY_KEYS, _official_ids
 from .discovery_service import _source_file
 from .discovery_store import _canonical_url, _version, installed
+from .discovery_timing import classify, summarize
 from .domain import InvariantError, Job
 from .source_catalog import ROLE_TITLES, STREAM_TERMS, Role
 
@@ -35,6 +36,9 @@ class AuditObservation(BaseModel):
     source: str = Field(min_length=1, max_length=250)
     source_kind: str = Field(default="unknown", pattern=r"^[a-z][a-z0-9_-]{0,39}$")
     observed_at: AwareDatetime
+    visible_at: AwareDatetime | None = None
+    absent_at: AwareDatetime | None = None
+    priority: Literal["high", "normal"] = "normal"
     verified_open: bool | None = Field(default=None, strict=True)
     in_scope: bool | None = Field(default=None, strict=True)
     evidence: str = Field(default="", max_length=1200)
@@ -157,7 +161,7 @@ def _loss(row, observation, ids, cutoff, receipt):
         return "identity"
     if not row.location or job.location.casefold().strip() != row.location.casefold().strip():
         return "location"
-    saved = datetime.fromisoformat(observation["observed_at"])
+    saved = datetime.fromisoformat(observation["committed"] or observation["observed_at"])
     if saved > cutoff:
         return "version"
     if not receipt or receipt.version != observation["version_hash"] or not saved <= receipt.screened_at <= cutoff:
@@ -169,7 +173,7 @@ def _loss(row, observation, ids, cutoff, receipt):
     return None
 
 
-def _stages(sample, db, official, proof):
+def _stages(sample, db, official, proof, policy):
     events = {(e.scope, e.post_id): e for e in proof.events} if proof else {}
     if proof and len(events) != len(proof.events):
         raise InvariantError("Duplicate audit receipts")
@@ -190,6 +194,9 @@ def _stages(sample, db, official, proof):
             db.execute(
                 """
             SELECT o.*,v.data,v.observed_at,
+            (SELECT json_extract(sr.report,'$.committed_at') FROM discovery_source_runs sr
+             WHERE sr.scope=o.scope AND sr.status='complete'
+             AND json_extract(sr.report,'$.last_complete_at')=v.observed_at ORDER BY sr.run_id LIMIT 1) committed,
             EXISTS(SELECT 1 FROM job_observations x WHERE x.job_id=o.job_id AND x.post_id!=o.post_id) merged,
             EXISTS(SELECT 1 FROM discovery_source_runs sr JOIN discovery_runs dr ON dr.id=sr.run_id
             WHERE sr.scope=o.scope AND (dr.finished_at IS NULL OR julianday(dr.finished_at)>julianday(?))) newer
@@ -203,18 +210,30 @@ def _stages(sample, db, official, proof):
         receipt = events.get((r.scope, post))
         conflicting = any(
             (e.scope, e.url, e.location) != (r.scope, r.url, r.location)
+            or (e.visible_at, e.absent_at, e.priority) != (r.visible_at, r.absent_at, r.priority)
             or not e.verified_open
             or not e.in_scope
             or e.observed_at > sample.cutoff
             for e in rows
         )
         loss = "conflicting" if conflicting else _loss(r, obs, official.get(r.url, set()), sample.cutoff, receipt)
+        correct = loss in (None, "review_unknown", "screen_unknown", "excluded")
+        committed = datetime.fromisoformat(obs["committed"]) if correct and obs["committed"] else None
+        timing = classify(
+            r.visible_at, committed, 45 if r.priority == "high" else 150, r.absent_at, sample.cutoff, policy
+        )
         records.append(
             dict(
                 post_id=post,
                 scope=r.scope,
                 url=r.url,
                 loss=loss,
+                delay=timing,
+                review_delay_seconds=(receipt.reviewed_at - r.visible_at).total_seconds()
+                if loss is None and r.visible_at and not r.absent_at and receipt.reviewed_at >= r.visible_at
+                else None,
+                priority=r.priority,
+                committed_at=committed.isoformat() if committed else None,
                 version=obs["version_hash"] if obs and loss != "unknown" else None,
                 observed=bool(obs and datetime.fromisoformat(obs["first_seen_at"]) <= sample.cutoff),
                 screened_at=receipt.screened_at.isoformat() if receipt else None,
@@ -226,6 +245,7 @@ def _stages(sample, db, official, proof):
             )
         )
     result = dict(
+        latency={priority: summarize(records, priority) for priority in ("high", "normal")},
         losses=dict(Counter(r["loss"] for r in records if r["loss"])),
         denominator=len(records),
         unconfirmed_or_outside=unresolved,
@@ -275,7 +295,7 @@ def read_audit(settings: Settings, filename: str, evidence: str | None = None) -
         official = _official_ids(db) if db is not None else {}
         result = _evaluate(sample, official)
         if sample.cutoff:
-            result["stages"] = _stages(sample, db, official, proof) | {
+            result["stages"] = _stages(sample, db, official, proof, settings.discovery.schedule) | {
                 "sample_sha256": digest,
                 "proof_sha256": hashlib.sha256(raw).hexdigest() if raw else None,
             }

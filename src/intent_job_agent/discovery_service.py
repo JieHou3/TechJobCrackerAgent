@@ -1,5 +1,6 @@
 """One local, model-free pass over configured public ATS boards."""
 
+import json
 from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import replace
@@ -202,8 +203,15 @@ def _collect_locked(
         guard = Guard.local(data_dir, clock=lambda: clock().timestamp())
         identity_cache = ledger.IdentityCache(store)
         for spec in sources:
+            started = clock()
             result = _fetch(spec, settings.discovery, http_client, guard, ledger.detail_schedule(store.db, spec))
-            ledger.ingest_result(store, run, spec, result, clock(), identity_cache=identity_cache)
+            source = ledger.ingest_result(store, run, spec, result, clock(), identity_cache=identity_cache)
+            source.update(fetch_started_at=ledger.stamp(started), committed_at=ledger.stamp(clock()))
+            with store.exclusive():
+                store.db.execute(
+                    "UPDATE discovery_source_runs SET report=? WHERE run_id=? AND scope=?",
+                    (json.dumps(source), run, ledger.scope_key(spec)),
+                )
     ledger.finish_run(store, run, clock())
     return ledger.discovery_status(store.db, run)
 
