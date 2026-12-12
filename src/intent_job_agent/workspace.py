@@ -134,6 +134,9 @@ def main(argv=None) -> int:
     run = operations.add_parser("run", help="perform one collection pass")
     status = operations.add_parser("status", help="read the latest or specified run without network access")
     plan = operations.add_parser("plan", help="preview public source inventory and nationwide searches")
+    matrix = operations.add_parser("matrix", help="search recent local observations across role families")
+    matrix.add_argument("--limit", type=int, default=100)
+    matrix.add_argument("--offset", type=int, default=0)
     contract = operations.add_parser("contract", help="check saved public employer pages without fetching them")
     for field in ("--catalog", "--company", "--file"):
         contract.add_argument(field, required=True)
@@ -176,6 +179,7 @@ def main(argv=None) -> int:
     for command in (
         run,
         contract,
+        matrix,
         status,
         plan,
         imports,
@@ -225,6 +229,11 @@ def main(argv=None) -> int:
                     else read_curated(settings, args.source, args.limit)
                 )
                 print(json.dumps(report))
+                return 0
+            if args.operation == "matrix":
+                from .discovery_matrix import search
+
+                print(json.dumps(search(settings, limit=args.limit, offset=args.offset)))
                 return 0
             if args.operation == "contract":
                 from .discovery_contract import check_contract
