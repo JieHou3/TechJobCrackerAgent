@@ -41,14 +41,26 @@ def _read(db, start, end, items, checks):
                 )
             )
     if "discovery_curated_snapshots" in tables:
-        for source, seen, data in db.execute(
+        checked = {}
+        if "discovery_topic_checks" in tables:
+            checked = dict(
+                db.execute(
+                    """SELECT revision,max(checked_at) FROM discovery_topic_checks
+            WHERE checked_at<=? AND outcome='unchanged' GROUP BY revision""",
+                    (end,),
+                )
+            )
+        for source, seen, revision, data in db.execute(
             """
-            SELECT source,observed_at,data FROM discovery_curated_snapshots s JOIN
+            SELECT source,observed_at,revision,data FROM discovery_curated_snapshots s JOIN
             discovery_curated_observations o USING(snapshot_id) WHERE snapshot_id IN
             (SELECT max(snapshot_id) FROM discovery_curated_snapshots WHERE observed_at<=? GROUP BY source)
-            AND observed_at>=? ORDER BY observed_at DESC,o.url""",
-            (end, start),
+            ORDER BY observed_at DESC,o.url""",
+            (end,),
         ):
+            seen = max(seen, checked.get(revision, seen))
+            if seen < start:
+                continue
             job = json.loads(data)
             items.append(
                 dict(

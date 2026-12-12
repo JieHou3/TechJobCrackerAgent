@@ -57,6 +57,9 @@ class DiscoverySchedule(_Section):
 
 
 class Discovery(_Section):
+    curated_refresh: bool = False
+    curated_max_rejection_fraction: float = Field(default=0.01, ge=0, le=1)
+    curated_second_hour: int = Field(default=14, ge=0, le=23)
     claim_seconds: int = Field(default=1800, ge=60, le=86400)
     eligibility_snapshot_seconds: int = Field(default=86400, ge=60)
     schedule: DiscoverySchedule = Field(default_factory=DiscoverySchedule)

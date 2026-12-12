@@ -12,6 +12,9 @@ analysis:
   max_causes: 6                   # 第一步最多展示几个候选原因
   max_flipped_shown: 3            # 每个方案最多列出几个被翻转的历史岗位
 discovery:
+  curated_refresh: false
+  curated_max_rejection_fraction: 0.01
+  curated_second_hour: 14
   schedule:
     timezone: America/Los_Angeles
     start_hour: 8

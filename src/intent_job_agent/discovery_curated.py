@@ -93,6 +93,10 @@ def parse_snapshot(path: Path) -> Snapshot:
         raise InvariantError("Expected a curated listings JSON file")
     with path.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
+    return parse_bytes(raw)
+
+
+def parse_bytes(raw: bytes, *, strict_structure: bool = False) -> Snapshot:
     if len(raw) > MAX_BYTES:
         raise InvariantError("Curated listings exceed the 32 MiB file limit")
     try:
@@ -109,6 +113,8 @@ def parse_snapshot(path: Path) -> Snapshot:
             or type(row.get("active")) is not bool
             or type(row.get("is_visible", True)) is not bool
         ):
+            if strict_structure:
+                raise InvariantError("Curated row schema changed")
             rejected += 1
         elif row["active"] and row.get("is_visible", True):
             try:

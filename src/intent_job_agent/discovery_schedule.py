@@ -174,8 +174,9 @@ def run_tick(
         if runtime:
             report["runtime"] = runtime
             report["intervals"] = {ledger.scope_key(board): minutes for board, minutes, _ in sources}
+        budget = RequestBudget(policy, monotonic, wait)
         if boards:
-            token = FETCH_PREFLIGHT.set(RequestBudget(policy, monotonic, wait))
+            token = FETCH_PREFLIGHT.set(budget)
             try:
                 run = _collect_locked(store, boards, clock=clock, http_client=http_client)
             finally:
@@ -187,6 +188,14 @@ def run_tick(
                     board["status"] == "deferred" or board["error"] == "tick_budget" for board in run["sources"]
                 ),
             )
+        if store.settings.discovery.curated_refresh:
+            from .discovery_topics import refresh
+
+            token = FETCH_PREFLIGHT.set(budget)
+            try:
+                report["curated"] = refresh(store, http_client, clock())
+            finally:
+                FETCH_PREFLIGHT.reset(token)
         with store.exclusive():
             store.db.execute(
                 "UPDATE discovery_ticks SET state=?,finished_at=?,report=? WHERE slot=?",
