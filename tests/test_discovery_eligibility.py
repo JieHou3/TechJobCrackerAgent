@@ -13,7 +13,7 @@ def candidate(**fields):
     return EligibilityFacts.model_validate(fields)
 
 
-def role(description="Build ML systems.", title="New Grad ML Engineer", location="San Diego, CA"):
+def role(description="Build ML systems.", title="New Grad ML Engineer", location="San Diego, CA, USA"):
     return Job(
         id="synthetic",
         title=title,
@@ -103,3 +103,53 @@ def test_source_detail_pending_does_not_use_older_description(feed):
     assert pending["status"] == "needs_review"
     assert pending["job_version"] is None
     assert "future_sponsorship" not in states(pending)
+
+
+def test_country_context_beats_state_codes_and_preserves_multiple_paths():
+    for location in ("Bengaluru, IN, India", "Mumbai, IN, India", "London, ON, Canada", "Paris, France"):
+        assert assess(role(location=location), candidate())["status"] == "excluded"
+    for location in (
+        "Toronto, CA",
+        "Remote, CA",
+        "Vancouver, BC, Canada / Seattle, WA",
+        "Toronto, Canada; Seattle, WA",
+    ):
+        assert assess(role(location=location), candidate())["status"] != "excluded"
+    assert assess(role(location="Toronto, CA"), candidate())["status"] == "needs_review"
+    assert assess(role(location="Indianapolis, IN, USA"), candidate())["status"] == "potentially_eligible"
+    assert assess(role(location="Seattle, WA; Toronto, Canada"), candidate())["status"] != "excluded"
+
+
+def test_verb_sponsorship_has_evidence_even_for_uncertain_scope():
+    facts = candidate(needs_future_sponsorship=True, currently_us_work_authorized=True)
+    for text in (
+        "We cannot sponsor H-1B visas for this role.",
+        "We are unable to sponsor or transfer H-1B visas.",
+        "We cannot sponsor an employment visa now or in the future. Exceptions apply.",
+        "We cannot sponsor an employment visa now or in the future. Sponsorship may be available for graduates.",
+    ):
+        result = assess(role(text), facts)
+        assert states(result)["future_sponsorship"] == "review"
+    text = "We cannot sponsor an employment visa now or in the future."
+    result = assess(role(text), facts)
+    assert states(result)["future_sponsorship"] == "unmet"
+    assert result["evidence"][-1]["quote"] == text
+
+
+def test_exceptions_level_and_experience_do_not_assume_user_facts():
+    result = assess(role("Must be a US citizen. Permanent residents are also eligible."), candidate(us_citizen=False))
+    assert result["status"] == "needs_review"
+    assert assess(role("At least 5 years of hands-on ML experience required."), candidate())["status"] == "needs_review"
+    assert assess(role("Reports to a Senior Engineer."), candidate())["status"] == "potentially_eligible"
+    assert assess(role(title="Machine Learning Engineer, Senior"), candidate())["status"] == "excluded"
+    assert (
+        assess(role(title="Software Engineering Intern (Senior Year)"), candidate())["status"] == "potentially_eligible"
+    )
+
+
+def test_unqualified_ca_is_not_proof_of_country():
+    assert assess(role(location="San Diego, CA"), candidate())["status"] == "needs_review"
+
+
+def test_unstated_sponsorship_stays_unknown():
+    assert states(assess(role(), candidate(needs_future_sponsorship=True)))["future_sponsorship"] == "review"
