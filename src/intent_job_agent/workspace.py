@@ -176,6 +176,9 @@ def main(argv=None) -> int:
     repair.add_argument("action", choices=("plan", "build", "verify", "rehearse"))
     repair.add_argument("--candidate", help="relative path returned by repair build")
     repair.add_argument("--backup", action="store_true", help="save a new isolated SQLite snapshot")
+    freeze = operations.add_parser("freeze", help="archive a new independent audit with current screening evidence")
+    freeze.add_argument("--file", required=True)
+    freeze.add_argument("--facts")
     audit = operations.add_parser("audit", help="compare independent holdout observations with official records")
     audit.add_argument("--evidence", help="local stage receipts for a frozen audit sample")
     audit.add_argument("--file", required=True, help="local JSON holdout within the configured data directory")
@@ -197,6 +200,7 @@ def main(argv=None) -> int:
         coverage,
         repair,
         audit,
+        freeze,
     ):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument("--config")
@@ -263,6 +267,11 @@ def main(argv=None) -> int:
                         build_copy(settings) if args.action == "build" else repair_plan(settings, backup=args.backup)
                     )
                 print(json.dumps(report))
+                return 0
+            if args.operation == "freeze":
+                from .discovery_archive import capture
+
+                print(json.dumps(capture(settings, args.file, args.facts)))
                 return 0
             if args.operation == "audit":
                 from .discovery_audit import read_audit

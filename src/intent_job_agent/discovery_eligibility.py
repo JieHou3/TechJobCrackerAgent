@@ -310,16 +310,21 @@ def _page(db, settings, facts, cursor, limit):
     return rows[offset:end], len(rows), f"{digest}-{end}" if end < len(rows) else None
 
 
-def read_eligibility(settings: Settings, facts_file: str | None, limit: int, *, cursor: str | None = None) -> dict:
-    if not 1 <= limit <= 1000:
-        raise InvariantError("Eligibility limit must be from 1 to 1000")
-    settings.validate_storage_boundary()
+def load_facts(settings, facts_file):
     facts = EligibilityFacts()
     if facts_file:
         path = _source_file(Path(settings.storage.data_dir), facts_file)
         if path.suffix.lower() not in {".yaml", ".yml"} or path.stat().st_size > 8192:
             raise InvariantError("Expected a local YAML eligibility-facts file of at most 8 KiB")
         facts = EligibilityFacts.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+    return facts
+
+
+def read_eligibility(settings: Settings, facts_file: str | None, limit: int, *, cursor: str | None = None) -> dict:
+    if not 1 <= limit <= 1000:
+        raise InvariantError("Eligibility limit must be from 1 to 1000")
+    settings.validate_storage_boundary()
+    facts = load_facts(settings, facts_file)
     result = {
         "results": [],
         "counts": {},
