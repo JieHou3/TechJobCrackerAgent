@@ -2,7 +2,7 @@
 
 在 Codex 或 Claude Code 里找岗位，用你的反馈调整下一轮推荐。
 
-TechJobCrackerAgent 由 JieHou3 独立维护，源自 [WItaZhang/codex-job-agent](https://github.com/WItaZhang/codex-job-agent)。自 2026-12-10 起，本项目加入 Codex 的 Greenhouse 申请题复核、Windows 兼容改进，以及本地持续发现和内推分流的设计。项目保留上游提交历史，按 AGPL-3.0-only 发布。[来源与致谢](NOTICE.md) · [许可证](LICENSE)
+TechJobCrackerAgent 目前由 JieHou3 独立维护，源自 [WItaZhang/codex-job-agent](https://github.com/WItaZhang/codex-job-agent)。自 2026-12-10 起，本项目加入 Codex 的 Greenhouse 申请题复核、Windows 兼容改进，以及本地持续发现和内推分流的设计。项目保留上游提交历史，按 AGPL-3.0-only 发布。[来源与致谢](NOTICE.md) · [许可证](LICENSE)
 
 [Phase 1 发现方案](specs/phase1-discovery.md) · [内推与早投方案](specs/referral-routing.plan.md)
 
