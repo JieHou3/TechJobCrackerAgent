@@ -67,6 +67,8 @@ def postings(
     labels: list[Label],
     settings: Settings,
     has_letter: Callable[[str], bool] = lambda job_id: False,
+    *,
+    unavailable: frozenset[str] = frozenset(),
 ) -> list[Posting]:
     """`chosen` (from `candidates`) and `others` (listings that are not candidates but were listed before or
     labelled, with their tags) grouped by posting. Candidates come first in list order and the others by id, so a
@@ -94,7 +96,7 @@ def postings(
                 for j in listings
                 if j.id == r.id or (duplicates.names_city(j) and duplicates.same_city(j, r))
             }
-        offered = tuple(job for job in listings if job.id not in held)
+        offered = tuple(job for job in listings if job.id not in held and job.id not in unavailable)
         own = tuple(by_id[job.id] for job in offered if job.id in by_id)
         with_letter = [c for c in own if has_letter(c.job.id)] if len(own) > 1 else []
         places = [tag.removeprefix("location.") for job in offered for tag in job.tags if tag.startswith("location.")]

@@ -86,3 +86,52 @@ def test_submit_checks_the_budget_even_if_another_worker_uses_it_after_listing(f
         box.submit_job_tags(second[0], TAGS, analysis_version=second[1])
     assert feed.store.is_tagged(first[0])
     assert not feed.store.is_tagged(second[0])
+
+
+@pytest.mark.parametrize("problem", ["missing", "detail", "queue", "conflict"])
+def test_unavailable_version_cannot_use_old_recommendation(feed, problem):
+    box = toolbox(feed)
+    first = posting(1, title="Machine Learning Engineer")
+    feed.run(synthetic=[first])
+    job = feed.store.jobs()[0]
+    version = box.show_job(job.id, for_tagging=True)["analysis_version"]
+    box.submit_job_tags(job.id, TAGS, analysis_version=version)
+    assert box._tagged_pool()[1]
+    if problem == "missing":
+        feed.run(synthetic=[])
+    elif problem == "detail":
+        feed.run(synthetic=[posting(1, title="Senior ML Engineer", text="")])
+    elif problem == "queue":
+        with feed.store.db:
+            feed.store.db.execute("DELETE FROM analysis_queue")
+    else:
+        feed.run(synthetic=[first, posting(2)])
+        with feed.store.db:
+            feed.store.db.execute("UPDATE job_observations SET job_id=?", (job.id,))
+    assert not box._tagged_pool()[1]
+    with pytest.raises(InvariantError):
+        box.show_job(job.id, for_tagging=True)
+    assert not box._apply_postings({})
+    if problem in {"missing", "detail"}:
+        feed.run(synthetic=[first])
+        assert box._tagged_pool()[1]
+        assert box.get_fetch_status()["tagged_today"] == 1
+
+
+def test_cached_selection_marks_old_versions_and_preserves_number(feed):
+    box = toolbox(feed)
+    feed.run(synthetic=[posting(1, title="Machine Learning Engineer")])
+    job = feed.store.jobs()[0]
+    box.submit_job_tags(job.id, TAGS, analysis_version=box.show_job(job.id, for_tagging=True)["analysis_version"])
+    day = "2026-01-05"
+    feed.store.save_selection(day, [(job.id, "recommended")])
+    feed.run(synthetic=[posting(1, title="Senior ML Engineer", text="")])
+    [row] = box.select_today(day)["jobs"]
+    assert row["n"] == 1 and row["slot"] == "needs_review" and row["reason"] == "detail_pending"
+    assert feed.store.selection(day)[0][1] == "recommended"
+    assert box.get_fetch_status()["incremental"]["historical_review"] == 1
+    assert not box._apply_postings({})
+
+    [previous] = box._apply_postings({job.id: {"status": "pending"}})
+    assert not previous.offered and not previous.listed
+    assert previous.listings[0].id == job.id

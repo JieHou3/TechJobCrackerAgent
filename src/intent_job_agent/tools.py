@@ -392,7 +392,25 @@ class Toolbox:
     def _day_view(self, day: str) -> dict:
         labelled = {label.job_id: label.value for label in self.store.labels() if label.day == day}
         jobs = []
+        versions = discovery_tagging.current_versions(self.store)
+        stale = discovery_tagging.changed_jobs(self.store, versions)
         for n, (job_id, slot) in enumerate(self.store.selection(day), start=1):
+            if job_id in stale:
+                current = versions[job_id]
+                jobs.append(
+                    {
+                        "n": n,
+                        "job_id": job_id,
+                        "slot": "needs_review",
+                        "previous_slot": slot,
+                        "reason": current.status if current.payload is None else "stale_analysis",
+                        "title": self.store.job(job_id).title,
+                        "company": self.store.job(job_id).company,
+                        "tags": [],
+                        "label": labelled.get(job_id),
+                    }
+                )
+                continue
             job = self.store.job(job_id)
             jobs.append(
                 {
@@ -1023,20 +1041,19 @@ class Toolbox:
         """Every posting with a listing on the apply list or that could enter it: the candidates of the current
         intent plus the listings listed before or labelled want/reject (spec section 10 item 72)."""
         labels, everything = self.store.labels(), self.store.jobs()
-        unshown_pending = (
-            discovery_tagging.changed_jobs(self.store, discovery_tagging.current_versions(self.store))
-            - self.store.shown_job_ids()
-        )
+        pending = discovery_tagging.changed_jobs(self.store, discovery_tagging.current_versions(self.store))
         jobs = [
             (job, self.store.effective_tags(job.id))
             for job in everything
-            if self.store.is_tagged(job.id) and self.store.is_open(job) and job.id not in unshown_pending
+            if self.store.is_tagged(job.id) and self.store.is_open(job) and job.id not in pending
         ]
         chosen = apply_list.candidates(self.store.current_intent(), jobs, labels, self.settings)
         known = set(listed) | {label.job_id for label in labels if label.value in ("want", "reject")}
         known -= {c.job.id for c in chosen}
         others = [(job, self.store.effective_tags(job.id)) for job in everything if job.id in known]
-        return apply_list.postings(chosen, others, labels, self.settings, self._letter_ready)
+        return apply_list.postings(
+            chosen, others, labels, self.settings, self._letter_ready, unavailable=frozenset(pending)
+        )
 
     def _same_posting(self, listed: dict[str, dict]) -> dict[str, list[str]]:
         """Each listing's posting, as the ids of all its listings."""

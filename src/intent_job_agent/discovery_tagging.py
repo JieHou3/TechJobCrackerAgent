@@ -29,18 +29,27 @@ def current_versions(store: Store, job_id: str | None = None) -> dict[str, Curre
     rows = store.db.execute(
         """WITH latest AS (
             SELECT o.*, row_number() OVER (PARTITION BY job_id
-                ORDER BY last_seen_run DESC, detail_pending, scope, post_id) AS rank
-            FROM job_observations o WHERE o.state='active' AND (? IS NULL OR o.job_id=?)
+                ORDER BY last_seen_run DESC, detail_pending, scope, post_id) AS rank,
+                min(post_id) OVER (PARTITION BY job_id) != max(post_id) OVER (PARTITION BY job_id) AS conflict
+            FROM job_observations o WHERE (? IS NULL OR o.job_id=?)
         )
-        SELECT o.job_id,CASE WHEN o.detail_pending=0 THEN q.version_hash END AS version_hash,
-               CASE WHEN o.detail_pending=0 THEN v.data END AS data,q.status
+        SELECT o.job_id,o.version_hash,v.data,q.status,
+            CASE WHEN o.conflict THEN 'identity_review'
+                 WHEN o.state != 'active' THEN o.state
+                 WHEN o.detail_pending OR v.data IS NULL THEN 'detail_pending'
+                 WHEN q.status IS NULL THEN 'queue_missing' END AS blocked
         FROM latest o
         LEFT JOIN analysis_queue q ON o.job_id=q.job_id AND o.version_hash=q.version_hash AND q.analyzer_version=?
-        LEFT JOIN job_versions v ON v.scope=o.scope AND v.post_id=o.post_id AND v.version_hash=q.version_hash
-        WHERE o.rank=1 AND (o.detail_pending=1 OR v.data IS NOT NULL)""",
+        LEFT JOIN job_versions v ON v.scope=o.scope AND v.post_id=o.post_id AND v.version_hash=o.version_hash
+        WHERE o.rank=1""",
         (job_id, job_id, ANALYZER_VERSION),
     )
-    return {row["job_id"]: Current(row["version_hash"], row["data"], row["status"]) for row in rows}
+    return {
+        row["job_id"]: Current(None, None, row["blocked"])
+        if row["blocked"]
+        else Current(row["version_hash"], row["data"], row["status"])
+        for row in rows
+    }
 
 
 def changed_jobs(store: Store, versions: dict[str, Current]) -> set[str]:
@@ -48,7 +57,7 @@ def changed_jobs(store: Store, versions: dict[str, Current]) -> set[str]:
     return {
         job_id
         for job_id, current in versions.items()
-        if job_id in tagged and current.payload and current.version != _version(store.job(job_id))
+        if job_id in tagged and (current.payload is None or current.version != _version(store.job(job_id)))
     }
 
 
