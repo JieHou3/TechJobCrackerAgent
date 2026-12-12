@@ -168,6 +168,7 @@ def main(argv=None) -> int:
     repair.add_argument("--candidate", help="relative path returned by repair build")
     repair.add_argument("--backup", action="store_true", help="save a new isolated SQLite snapshot")
     audit = operations.add_parser("audit", help="compare independent holdout observations with official records")
+    audit.add_argument("--evidence", help="local stage receipts for a frozen audit sample")
     audit.add_argument("--file", required=True, help="local JSON holdout within the configured data directory")
     for command in (
         run,
@@ -235,7 +236,7 @@ def main(argv=None) -> int:
             if args.operation == "audit":
                 from .discovery_audit import read_audit
 
-                print(json.dumps(read_audit(settings, args.file)))
+                print(json.dumps(read_audit(settings, args.file, args.evidence)))
                 return 0
             if args.operation == "coverage":
                 from datetime import date

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+import hashlib
+from collections import Counter, defaultdict
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 from sqlite3 import Row, connect
 from typing import Literal
@@ -15,8 +17,8 @@ from .config import Settings
 from .discovery import _url
 from .discovery_leads import PRIVATE_QUERY_KEYS, _official_ids
 from .discovery_service import _source_file
-from .discovery_store import _canonical_url
-from .domain import InvariantError
+from .discovery_store import _canonical_url, _version, installed
+from .domain import InvariantError, Job
 from .source_catalog import ROLE_TITLES, STREAM_TERMS, Role
 
 
@@ -24,6 +26,9 @@ class AuditObservation(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     url: str
+    scope: str | None = None
+    post_id: str | None = None
+    location: str | None = None
     company: str = Field(min_length=1, max_length=160)
     role_family: Role
     stream: Literal["new_grad", "intern", "broad"]
@@ -55,6 +60,7 @@ class AuditObservation(BaseModel):
 
 class AuditSample(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    cutoff: AwareDatetime | None = None
     observations: list[AuditObservation] = Field(max_length=5000)
 
 
@@ -114,7 +120,126 @@ def _evaluate(sample: AuditSample, official: dict[str, set[str]]) -> dict:
     }
 
 
-def read_audit(settings: Settings, filename: str) -> dict:
+class Receipt(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, str_min_length=1)
+    scope: str
+    post_id: str
+    version: str
+    screened_at: AwareDatetime
+    decision: Literal["retained", "excluded", "needs_review"]
+    reviewed_at: AwareDatetime | None = None
+
+
+class Proof(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sample_sha256: str
+    collector: str = Field(pattern=r"^\S{1,100}$")
+    events: list[Receipt] = Field(max_length=5000)
+
+
+def _loss(row, observation, ids, cutoff, receipt):
+    if not observation:
+        return "unknown"
+    if datetime.fromisoformat(observation["first_seen_at"]) > cutoff:
+        return "late"
+    if observation["newer"] or datetime.fromisoformat(observation["last_seen_at"]) > cutoff:
+        return "unknown"
+    if observation["state"] != "active":
+        return observation["state"]
+    if len(ids) > 1:
+        return "ambiguous"
+    if ids != {observation["job_id"]} or observation["merged"]:
+        return "identity"
+    if observation["detail_pending"] or not observation["data"]:
+        return "version"
+    job = Job.model_validate_json(observation["data"])
+    if job.id != row.post_id or _version(job) != observation["version_hash"] or _canonical_url(job.url) != row.url:
+        return "identity"
+    if not row.location or job.location.casefold().strip() != row.location.casefold().strip():
+        return "location"
+    saved = datetime.fromisoformat(observation["observed_at"])
+    if saved > cutoff:
+        return "version"
+    if not receipt or receipt.version != observation["version_hash"] or not saved <= receipt.screened_at <= cutoff:
+        return "screen_unknown"
+    if receipt.decision == "excluded":
+        return "excluded"
+    if not receipt.reviewed_at or not receipt.screened_at <= receipt.reviewed_at <= cutoff:
+        return "review_unknown"
+    return None
+
+
+def _stages(sample, db, official, proof):
+    events = {(e.scope, e.post_id): e for e in proof.events} if proof else {}
+    if proof and len(events) != len(proof.events):
+        raise InvariantError("Duplicate audit receipts")
+    groups = defaultdict(list)
+    for row in sample.observations:
+        if not row.post_id or not row.scope or not row.location or not row.location.strip():
+            raise InvariantError("Frozen observations require scope, post_id and location")
+        groups[row.post_id].append(row)
+    records = []
+    available = db is not None and installed(db)
+    unresolved = 0
+    for post, rows in groups.items():
+        if not any(r.verified_open and r.in_scope and r.observed_at <= sample.cutoff for r in rows):
+            unresolved += 1
+            continue
+        r = rows[0]
+        obs = (
+            db.execute(
+                """
+            SELECT o.*,v.data,v.observed_at,
+            EXISTS(SELECT 1 FROM job_observations x WHERE x.job_id=o.job_id AND x.post_id!=o.post_id) merged,
+            EXISTS(SELECT 1 FROM discovery_source_runs sr JOIN discovery_runs dr ON dr.id=sr.run_id
+            WHERE sr.scope=o.scope AND (dr.finished_at IS NULL OR julianday(dr.finished_at)>julianday(?))) newer
+            FROM job_observations o LEFT JOIN job_versions v USING(scope,post_id,version_hash)
+            WHERE o.scope=? AND o.post_id=?""",
+                (sample.cutoff.isoformat(), r.scope, post),
+            ).fetchone()
+            if available
+            else None
+        )
+        receipt = events.get((r.scope, post))
+        conflicting = any(
+            (e.scope, e.url, e.location) != (r.scope, r.url, r.location)
+            or not e.verified_open
+            or not e.in_scope
+            or e.observed_at > sample.cutoff
+            for e in rows
+        )
+        loss = "conflicting" if conflicting else _loss(r, obs, official.get(r.url, set()), sample.cutoff, receipt)
+        records.append(
+            dict(
+                post_id=post,
+                scope=r.scope,
+                url=r.url,
+                loss=loss,
+                version=obs["version_hash"] if obs and loss != "unknown" else None,
+                observed=bool(obs and datetime.fromisoformat(obs["first_seen_at"]) <= sample.cutoff),
+                screened_at=receipt.screened_at.isoformat() if receipt else None,
+                reviewable_at=receipt.reviewed_at.isoformat() if receipt and receipt.reviewed_at else None,
+                saved=loss in (None, "review_unknown", "screen_unknown", "excluded"),
+                screened=loss in (None, "review_unknown"),
+                pending=loss in (None, "review_unknown") and receipt.decision == "needs_review",
+                reviewable=loss is None,
+            )
+        )
+    result = dict(
+        losses=dict(Counter(r["loss"] for r in records if r["loss"])),
+        denominator=len(records),
+        unconfirmed_or_outside=unresolved,
+        records=records,
+        cutoff=sample.cutoff.isoformat(),
+        collector=proof.collector if proof else None,
+    )
+    for key in ("observed", "saved", "screened", "pending", "reviewable"):
+        result[key] = sum(r[key] for r in records)
+        result[key + "_fraction"] = result[key] / len(records) if records else None
+    return result
+
+
+def _payload(settings, filename):
     settings.validate_storage_boundary()
     path = _source_file(Path(settings.storage.data_dir), filename)
     if path.suffix.lower() != ".json":
@@ -123,8 +248,18 @@ def read_audit(settings: Settings, filename: str) -> dict:
         payload = sample_file.read(8_000_001)
     if len(payload) > 8_000_000:
         raise InvariantError("Audit sample cannot exceed 8 MB")
+    return payload
+
+
+def read_audit(settings: Settings, filename: str, evidence: str | None = None) -> dict:
+    payload = _payload(settings, filename)
+    digest = hashlib.sha256(payload).hexdigest()
     try:
         sample = AuditSample.model_validate_json(payload)
+        raw = _payload(settings, evidence) if evidence else None
+        proof = Proof.model_validate_json(raw) if raw is not None else None
+        if proof and (not sample.cutoff or proof.sample_sha256 != digest):
+            raise InvariantError("Expected frozen cutoff and matching sample digest")
     except ValueError as error:
         # Avoid printing potentially private URL values from invalid input.
         from pydantic import ValidationError
@@ -135,10 +270,21 @@ def read_audit(settings: Settings, filename: str) -> dict:
                 f"Independent audit sample failed schema validation: {locations or 'document'}"
             ) from error
         raise
+
+    def evaluate(db):
+        official = _official_ids(db) if db is not None else {}
+        result = _evaluate(sample, official)
+        if sample.cutoff:
+            result["stages"] = _stages(sample, db, official, proof) | {
+                "sample_sha256": digest,
+                "proof_sha256": hashlib.sha256(raw).hexdigest() if raw else None,
+            }
+        return result
+
     db_path = Path(settings.storage.db_path).resolve()
     if not db_path.exists():
-        return _evaluate(sample, {})
+        return evaluate(None)
     with closing(connect(f"{db_path.as_uri()}?mode=ro", uri=True)) as db:
         db.row_factory = Row
         db.execute("BEGIN")
-        return _evaluate(sample, _official_ids(db))
+        return evaluate(db)
