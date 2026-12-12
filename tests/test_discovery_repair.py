@@ -125,3 +125,42 @@ def test_rebuild_rolls_back_on_late_failure(feed):
             _split(db)
         assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 1
         assert db.execute("SELECT count(DISTINCT job_id) FROM job_observations").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_location_paths_survive_old_identity_and_source_order(feed, reverse):
+    from intent_job_agent.discovery_eligibility import read_eligibility
+
+    ca = posting(11, title="Data Engineer Intern", req="shared")
+    us = posting(12, title="Data Engineer Intern", req="shared")
+    ca["location"]["name"] = "Toronto, Canada"
+    feed.run(synthetic=[us, ca] if reverse else [ca, us])
+    with feed.store.db:
+        feed.store.db.execute("UPDATE job_observations SET job_id=(SELECT min(job_id) FROM job_observations)")
+    results = read_eligibility(feed.store.settings, None, 10)["results"]
+    assert len(results) == 2
+    by_url = {row["url"]: row for row in results}
+    assert by_url[us["absolute_url"]]["status"] == "potentially_eligible"
+    assert by_url[ca["absolute_url"]]["status"] == "excluded"
+    assert len({r["post_id"] for r in results}) == 2
+    assert all(r["identity_review"] for r in results)
+
+
+def test_verify_requires_new_complete_snapshot(feed):
+    from intent_job_agent.discovery_repair import build_copy, verify_copy
+
+    path = collision(feed)
+    config = settings(feed, path)
+    result = build_copy(config)
+    assert verify_copy(config, result["candidate"])["waiting"] == 1
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("UPDATE discovery_sources SET last_complete_run=2")
+        db.execute("UPDATE job_observations SET last_seen_run=2")
+        db.execute("INSERT INTO discovery_runs VALUES(2,'later','done')")
+        db.execute("INSERT INTO discovery_source_runs SELECT 2,scope,ordinal,status,report FROM discovery_source_runs")
+        db.commit()
+    report = verify_copy(config, result["candidate"])
+    assert report["waiting"] == 0
+    assert report["outcomes"] == {"unchanged": 2}
+    with pytest.raises(InvariantError):
+        verify_copy(config, "../discovery.sqlite")

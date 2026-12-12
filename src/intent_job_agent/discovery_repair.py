@@ -77,7 +77,7 @@ def _inventory(db: sqlite3.Connection) -> dict:
     }
 
 
-def repair_plan(settings: Settings, *, backup: bool = False) -> dict:
+def _pilot_path(settings: Settings) -> Path:
     settings.validate_storage_boundary()
     base = Path(settings.storage.data_dir).resolve()
     path = Path(settings.storage.db_path).resolve()
@@ -88,6 +88,12 @@ def repair_plan(settings: Settings, *, backup: bool = False) -> dict:
         or path.stat().st_nlink != 1
     ):
         raise InvariantError("Expected the isolated discovery pilot ledger")
+    return path
+
+
+def repair_plan(settings: Settings, *, backup: bool = False) -> dict:
+    path = _pilot_path(settings)
+    base = path.parent
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
@@ -222,3 +228,63 @@ def build_copy(settings: Settings) -> dict:
     except Exception:
         target.unlink(missing_ok=True)
         raise
+
+
+def verify_copy(settings: Settings, candidate: str) -> dict:
+    """Compare the candidate with later completed pilot sweeps. Never initiate network traffic."""
+    import re
+
+    base = Path(settings.storage.data_dir).resolve()
+    if not re.fullmatch(r"repair-snapshots/candidate-[a-z0-9_]+\.sqlite", candidate or ""):
+        raise InvariantError("Expected a repair candidate")
+    path = base / candidate
+    if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+        raise InvariantError("Invalid candidate file")
+    live = _pilot_path(settings)
+    with closing(sqlite3.connect(live.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("ATTACH DATABASE ? AS prior", (path.as_uri() + "?mode=ro",))
+        db.execute("BEGIN")
+        if not db.execute(
+            "SELECT 1 FROM prior.sqlite_master WHERE type='table' AND name='discovery_repair_map'"
+        ).fetchone():
+            raise InvariantError("Missing candidate repair map")
+        sources = []
+        outcomes = Counter()
+        for scope, board, provider, water in db.execute("""
+            SELECT scope,board,provider,last_complete_run FROM prior.discovery_sources
+            WHERE scope IN (SELECT scope FROM prior.discovery_repair_map)
+            ORDER BY provider,board"""):
+            row = db.execute(
+                """SELECT max(s.run_id) FROM main.discovery_source_runs s
+                JOIN main.discovery_runs r ON s.run_id=r.id
+                JOIN main.discovery_sources d ON d.scope=s.scope AND d.last_complete_run=s.run_id
+                WHERE s.scope=? AND s.run_id>? AND s.status='complete' AND r.finished_at IS NOT NULL""",
+                (scope, water),
+            ).fetchone()
+            item = {"scope": scope, "board": board, "provider": provider, "baseline_run": water, "new_run": row[0]}
+            sources.append(item)
+            if row[0] is None:
+                continue
+            old = dict(db.execute("SELECT post_id,version_hash FROM prior.job_observations WHERE scope=?", (scope,)))
+            counts = Counter()
+            for post, version, state, pending in db.execute(
+                "SELECT post_id,version_hash,state,detail_pending FROM main.job_observations WHERE scope=?", (scope,)
+            ):
+                if state != "active":
+                    counts[state] += 1
+                elif pending:
+                    counts["pending"] += 1
+                elif post not in old:
+                    counts["new"] += 1
+                elif old[post] != version:
+                    counts["changed"] += 1
+                else:
+                    counts["unchanged"] += 1
+            item["outcomes"] = dict(counts)
+            outcomes.update(counts)
+        return {
+            "sources": sources,
+            "waiting": sum(row["new_run"] is None for row in sources),
+            "outcomes": dict(outcomes),
+        }

@@ -168,7 +168,7 @@ P1.4b 的标签读取使用当前完整岗位版本；提交携带版本并在�
 
 只读 discovery-status skill 通过 get_discovery_coverage 查看运行与缺口，不隐式触发抓取或恢复人工暂停。
 
-CLI 复用 discovery run、tick、status、coverage、audit、eligibility 等入口。手动与定时采集共用服务，JSON 与本地 HTML 供审阅和 Phase 2 消费。discovery repair plan 只读盘点隔离的 discovery-pilot/discovery.sqlite，报告独立发布、冲突成员、历史引用数量、缺失版本和运行水位。显式 --backup 通过 SQLite 备份接口在同目录 repair-snapshots 下创建唯一副本，比较盘点结果并返回 SHA-256。discovery repair build 在新备份之外再创建独立候选库。仅自动处理没有人工历史、每个发布仅一个采集范围、原 ID 仍对应明确发布且当前正文完整的试运行数据。未知引用或身份冲突阻断拆分。保留原事件，修改副本内的当前关联并写入 discovery_repair_map。定时任务不能执行修复或切换数据库。
+CLI 复用 discovery run、tick、status、coverage、audit、eligibility 等入口。手动与定时采集共用服务，JSON 与本地 HTML 供审阅和 Phase 2 消费。discovery repair plan 只读盘点隔离的 discovery-pilot/discovery.sqlite，报告独立发布、冲突成员、历史引用数量、缺失版本和运行水位。显式 --backup 通过 SQLite 备份接口在同目录 repair-snapshots 下创建唯一副本，比较盘点结果并返回 SHA-256。discovery repair build 在新备份之外再创建独立候选库。仅自动处理没有人工历史、每个发布仅一个采集范围、原 ID 仍对应明确发布且当前正文完整的试运行数据。未知引用或身份冲突阻断拆分。保留原事件，修改副本内的当前关联并写入 discovery_repair_map。discovery repair verify --candidate 使用 build 返回的相对路径，逐来源对照试运行库中更新且已结束的完整采集。没有新水位时显示等待，不发网络请求。资格查询按 post_id 读取每个当前发布，显示地点、发布 ID 和共享历史身份警告。定时任务不能执行修复或切换数据库。
 
 公开代码和样例使用合成身份与公开来源元数据。真实偏好、岗位正文快照、个人反馈、凭据和运行档案存本地忽略目录。代理不得读取 profile.json 或 .env。运行程序可按既有秘密管理方式读取它所需的 key，日志仅显示是否配置。
 

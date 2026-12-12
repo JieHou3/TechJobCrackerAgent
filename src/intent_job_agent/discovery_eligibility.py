@@ -226,16 +226,17 @@ def read_eligibility(settings: Settings, facts_file: str | None, limit: int) -> 
             return result
         rows = db.execute(
             """WITH current AS (
-                SELECT o.*, row_number() OVER (PARTITION BY o.job_id
+                SELECT o.*, row_number() OVER (PARTITION BY o.post_id
                     ORDER BY o.last_seen_run DESC, o.detail_pending, o.scope, o.post_id) AS rank
-                FROM job_observations o WHERE o.state='active'
+                FROM job_observations o
             )
             SELECT o.job_id,o.post_id,o.url,o.scope,o.detail_pending,o.version_hash,o.first_seen_at,
+                   count(*) OVER (PARTITION BY o.job_id) AS paths,
                    CASE WHEN o.detail_pending=0 THEN v.data END AS current_data,
                    j.data AS fallback_data
             FROM current o JOIN jobs j ON j.id=o.job_id
             LEFT JOIN job_versions v USING (scope,post_id,version_hash)
-            WHERE o.rank=1 ORDER BY o.first_seen_at DESC,o.job_id LIMIT ?""",
+            WHERE o.rank=1 AND o.state='active' ORDER BY o.first_seen_at DESC,o.post_id LIMIT ?""",
             (limit,),
         )
         for row in rows:
@@ -245,6 +246,9 @@ def read_eligibility(settings: Settings, facts_file: str | None, limit: int) -> 
             result["results"].append(
                 {
                     "job_id": row["job_id"],
+                    "post_id": row["post_id"],
+                    "location": job.location if data else None,
+                    "identity_review": row["paths"] > 1,
                     "source": row["scope"],
                     "url": row["url"],
                     "company": job.company,
