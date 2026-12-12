@@ -1,14 +1,19 @@
 """Opt-in, bounded public GitHub snapshot refresh inside an existing discovery tick."""
 
 import re
+from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
+from sqlite3 import connect
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from .discovery_curated import MAX_BYTES, REPOS, SCHEMA, SNAPSHOT_PATH, ingest, parse_bytes
+from .discovery_lock import collection_lock
 from .discovery_service import BudgetExpired
 from .discovery_store import stamp
+from .domain import InvariantError
 from .network_experience import ACTIVE, PENDING, Guard, Paused, parsed_response, request
 
 
@@ -46,6 +51,38 @@ def _update(store, client, source, now):
     return "imported", head
 
 
+REVIEWS = """CREATE TABLE IF NOT EXISTS discovery_topic_reviews(
+    source TEXT, window TEXT, reviewed_at TEXT, PRIMARY KEY(source,window))"""
+
+
+def review_pause(settings, source, window):
+    settings.validate_storage_boundary()
+    path = Path(settings.storage.db_path).resolve()
+    if not path.is_file() or source not in REPOS or not re.fullmatch(r"\d{4}-\d{2}-\d{2}-[01]", window):
+        raise InvariantError("Expected a recorded source and pause window")
+    with collection_lock(path) as acquired:
+        if not acquired:
+            raise InvariantError("Discovery is busy")
+        with closing(connect(path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if (
+                not db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='discovery_topic_checks'"
+                ).fetchone()
+                or not db.execute(
+                    "SELECT 1 FROM discovery_topic_checks WHERE source=? AND window=? AND outcome='schema_paused'",
+                    (source, window),
+                ).fetchone()
+            ):
+                raise InvariantError("No matching schema pause")
+            db.execute(REVIEWS)
+            added = db.execute(
+                "INSERT OR IGNORE INTO discovery_topic_reviews VALUES(?,?,?)",
+                (source, window, stamp(datetime.now(UTC))),
+            ).rowcount
+            return dict(source=source, window=window, accepted=bool(added))
+
+
 def refresh(store, client, now):
     from .discovery_schedule import business_slot
 
@@ -57,6 +94,7 @@ def refresh(store, client, now):
     window = f"{local.date()}-{int(local.hour >= config.curated_second_hour)}"
     db = store.db
     with store.exclusive():
+        db.execute(REVIEWS)
         for statement in SCHEMA:
             db.execute(statement)
         db.execute("""CREATE TABLE IF NOT EXISTS discovery_topic_checks(
@@ -68,7 +106,10 @@ def refresh(store, client, now):
         for source in REPOS:
             with store.exclusive():
                 if db.execute(
-                    "SELECT 1 FROM discovery_topic_checks WHERE source=? AND outcome='schema_paused'", (source,)
+                    """SELECT 1 FROM discovery_topic_checks c WHERE source=? AND outcome='schema_paused'
+                    AND NOT EXISTS (SELECT 1 FROM discovery_topic_reviews r
+                      WHERE r.source=c.source AND r.window=c.window)""",
+                    (source,),
                 ).fetchone():
                     results[source] = "schema_paused"
                     continue

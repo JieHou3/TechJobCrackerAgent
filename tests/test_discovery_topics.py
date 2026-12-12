@@ -70,3 +70,38 @@ def test_isolated_bad_url_is_not_global_schema_drift(feed):
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         assert set(refresh(feed.store, client, now).values()) == {"imported"}
     assert feed.count("discovery_curated_observations") == 200
+
+
+def test_review_only_resumes_one_source_next_window(feed):
+    import pytest
+
+    from intent_job_agent.discovery_topics import refresh, review_pause
+    from intent_job_agent.domain import InvariantError
+
+    s = feed.store.settings
+    feed.store.settings = s.model_copy(update={"discovery": s.discovery.model_copy(update={"curated_refresh": True})})
+    now = datetime(2026, 12, 11, 16, tzinfo=UTC)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=[]))) as client:
+        assert set(refresh(feed.store, client, now).values()) == {"schema_paused"}
+    with pytest.raises(InvariantError):
+        review_pause(feed.store.settings, "new-grad", "2026-12-10-0")
+    assert review_pause(feed.store.settings, "new-grad", "2026-12-11-0")["accepted"]
+    assert not review_pause(feed.store.settings, "new-grad", "2026-12-11-0")["accepted"]
+    calls = []
+
+    def get(req):
+        calls.append(req.url.host)
+        return httpx.Response(200, json=[{"sha": "a" * 40}] if req.url.host == "api.github.com" else [row()])
+
+    with httpx.Client(transport=httpx.MockTransport(get)) as client:
+        assert refresh(feed.store, client, now) == {"internship": "schema_paused"}
+        assert not calls
+        assert refresh(feed.store, client, now + timedelta(hours=6)) == {
+            "new-grad": "imported",
+            "internship": "schema_paused",
+        }
+    assert len(calls) == 2
+    assert (
+        feed.store.db.execute("SELECT count(*) FROM discovery_topic_checks WHERE outcome='schema_paused'").fetchone()[0]
+        == 2
+    )

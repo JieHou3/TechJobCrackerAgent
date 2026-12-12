@@ -208,6 +208,8 @@ discovery freeze --file 独立样本.json 可选 --facts 本地资格.yaml。输
 
 discovery acceptance --catalog 名单 可选 --sample-a 和 --sample-b 两个 freeze 目录，核验清单、样本交集、分方向召回、推荐重复率和最近结束的七个业务日。未知项阻止自动达标。
 
+discovery review-topic --source 来源 --window YYYY-MM-DD-0 或 YYYY-MM-DD-1 只追加指定格式暂停事件的复核记录。不得清除网络冷却和同窗口防重。
+
 ## 7. 完成标准
 
 见[验收操作与证据边界](phase1-discovery.acceptance.md)。

@@ -153,6 +153,9 @@ def main(argv=None) -> int:
     curated_import.add_argument("--file", required=True, help="listings.json within the configured data directory")
     curated_import.add_argument("--revision", required=True, help="full Git commit SHA of the snapshot")
     curated_import.add_argument("--source", required=True, choices=("new-grad", "internship"))
+    review_topic = operations.add_parser("review-topic", help="acknowledge one reviewed schema pause without fetching")
+    review_topic.add_argument("--source", required=True, choices=("new-grad", "internship"))
+    review_topic.add_argument("--window", required=True)
     curated = operations.add_parser("curated", help="read the latest imported public new-grad and internship leads")
     curated.add_argument("--source", choices=("new-grad", "internship"))
     curated.add_argument("--limit", type=int, default=250)
@@ -196,6 +199,7 @@ def main(argv=None) -> int:
         leads,
         curated_import,
         curated,
+        review_topic,
         tick,
         ticks,
         schedule,
@@ -256,6 +260,11 @@ def main(argv=None) -> int:
                 from .discovery_contract import check_contract
 
                 print(json.dumps(check_contract(settings, args.catalog, args.company, args.file)))
+                return 0
+            if args.operation == "review-topic":
+                from .discovery_topics import review_pause
+
+                print(json.dumps(review_pause(settings, args.source, args.window)))
                 return 0
             if args.operation == "repair":
                 from .discovery_repair import build_copy, repair_plan, verify_copy

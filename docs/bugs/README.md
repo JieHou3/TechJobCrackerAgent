@@ -78,3 +78,5 @@ codex/discovery-journey 的 tests/test_discovery_journey.py 复验 DISC-001 至 
 ## DISC-008 · 2026-12-12 · 专题坏行误判
 
 P1.7d 试验两个清单均触发 schema_paused，初版对任一坏行暂停。P1.2d 已知公开样本各有 11 与 26 条无效记录。test_isolated_bad_url_is_not_global_schema_drift 用 100 条有效加 1 条无效链接复现。调整为结构错误仍暂停，少量单条无效保留计数并跳过，超过可见行 1% 暂停。原始失败没有保存内容，不能断言真实文件只有此问题。等待下一窗口实测，保留暂停记录。
+
+P1.7d2 修正永久暂停。test_review_only_resumes_one_source_next_window 将未复核暂停、已复核事件和站点冷却分开。单次复核不发请求，下一窗口才允许受限检查。新异常重新暂停，不删除历史。
