@@ -57,6 +57,9 @@ def _due_boards(store: Store, sources: list[tuple[BoardSpec, int, bool]], slot: 
             ) SELECT scope,started_at,report FROM recent WHERE rank=1"""
         )
     }
+    policy = store.settings.discovery.schedule
+    local = slot.astimezone(ZoneInfo(policy.timezone))
+    opening = local.replace(hour=policy.start_hour, minute=0, second=0, microsecond=0)
     due = []
     for spec, interval, high in sources:
         key = ledger.scope_key(spec)
@@ -66,13 +69,35 @@ def _due_boards(store: Store, sources: list[tuple[BoardSpec, int, bool]], slot: 
             at = datetime.fromisoformat(previous["started_at"])
             # Time is bucketed at the same half-hour cadence as scheduler invocations.
             at -= timedelta(minutes=at.minute % 30, seconds=at.second, microseconds=at.microsecond)
-            deadline = at + timedelta(minutes=interval)
+            previous_local = at.astimezone(local.tzinfo)
+            if previous_local.date() != local.date() or previous_local < opening:
+                deadline = opening.astimezone(UTC)
+            else:
+                block = (previous_local - opening) // timedelta(minutes=interval)
+                deadline = (opening + timedelta(minutes=(block + 1) * interval)).astimezone(UTC)
             retry_at = json.loads(previous["report"]).get("retry_at")
             if retry_at:
                 deadline = max(deadline, datetime.fromisoformat(retry_at))
         if deadline <= slot:
             due.append((deadline, not high, key, spec))
-    return [item[-1] for item in sorted(due)]
+    deferred = {
+        r[0]
+        for r in store.db.execute("""
+        SELECT scope FROM discovery_source_runs WHERE status='deferred' AND run_id=(
+          SELECT max(run_id) FROM discovery_source_runs)""")
+    }
+    ordered = sorted(due, key=lambda item: (item[1], item[0], item[2]))
+    # Keep one overdue ordinary source near the front even under sustained priority load.
+    for i, (deadline, normal, _, _) in enumerate(ordered):
+        if normal and deadline < slot and i > 1:
+            ordered.insert(1, ordered.pop(i))
+            break
+    delayed = [item for item in ordered if item[2] in deferred]
+    if delayed:
+        first = min(delayed, key=lambda item: item[:3])
+        ordered.remove(first)
+        ordered.insert(0, first)
+    return [item[-1] for item in ordered]
 
 
 def _begin_tick(store: Store, slot: datetime, now: datetime) -> int | None:
@@ -143,6 +168,9 @@ def run_tick(
             return {"status": "duplicate_slot", "slot": key}
         boards = _due_boards(store, sources, slot)
         report = {"slot": key, "missed_slots": missed, "due": len(boards), "deferred": 0, "status": "not_due"}
+        high_keys = {ledger.scope_key(spec) for spec, _, high in sources if high}
+        n_high = sum(ledger.scope_key(spec) in high_keys for spec in boards)
+        report.update(due_high=n_high, due_regular=len(boards) - n_high)
         if runtime:
             report["runtime"] = runtime
             report["intervals"] = {ledger.scope_key(board): minutes for board, minutes, _ in sources}
@@ -245,3 +273,52 @@ def logged_tick(settings: Settings, catalog_file: str | None, expected: str | No
         if temp is not None:
             temp.unlink(missing_ok=True)
     return {"error": 2, "partial": 3, "failed": 4}.get(report["status"], 0)
+
+
+def capacity(sources, policy, costs):
+    rows = []
+    for board, period, high in sources:
+        scope = ledger.scope_key(board)
+        measured = costs.get(scope)
+        rows.append(
+            dict(
+                scope=scope,
+                board=board.board,
+                interval_minutes=period,
+                high=high,
+                seconds=max(policy.host_gap_seconds, measured or 0),
+                measured=measured is not None,
+            )
+        )
+    total = sum(r["seconds"] for r in rows)
+    priority = sum(r["seconds"] for r in rows if r["high"])
+    over = total > policy.budget_seconds or priority > policy.priority_budget_seconds
+    unknown = sum(not r["measured"] for r in rows)
+    return dict(
+        boards=rows,
+        peak_seconds=total,
+        priority_seconds=priority,
+        unknown=unknown,
+        status="over_budget" if over else "unmeasured" if unknown or not rows else "estimated_fit",
+    )
+
+
+def capacity_preview(settings, sources):
+    costs = {}
+    path = Path(settings.storage.db_path).resolve()
+    if path.exists():
+        with closing(connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            if ledger.installed(db):
+                for scope, raw in db.execute("""
+                SELECT scope,report FROM (
+                    SELECT scope,report,row_number() OVER(PARTITION BY scope ORDER BY run_id DESC) n
+                    FROM discovery_source_runs WHERE status='complete') WHERE n<=7"""):
+                    data = json.loads(raw or "{}")
+                    if data.get("committed_at") and data.get("fetch_started_at"):
+                        seconds = (
+                            datetime.fromisoformat(data["committed_at"])
+                            - datetime.fromisoformat(data["fetch_started_at"])
+                        ).total_seconds()
+                        if seconds >= 0:
+                            costs[scope] = max(costs.get(scope, 0), seconds)
+    return capacity(sources, settings.discovery.schedule, costs)

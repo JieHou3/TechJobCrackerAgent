@@ -152,3 +152,11 @@ def test_example_inventory_has_verified_representatives_across_all_four_roles():
     assert report["runnable_companies"] >= 200
     assert len({source.provider for source in catalog.sources if source.to_board()}) >= 3
     assert all(amount >= 40 for amount in report["runnable_companies_by_family"].values())
+
+
+def test_priority_requires_explicit_half_hour():
+    for bad in (source(priority="high"), source(priority="high", interval_minutes=120), source(interval_minutes=35)):
+        with pytest.raises(ValueError):
+            Catalog.model_validate({"sources": [bad]})
+    item = Catalog.model_validate({"sources": [source(priority="high", interval_minutes=30)]})
+    assert item.preview()["sources"][0]["interval_minutes"] == 30

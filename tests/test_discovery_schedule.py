@@ -105,3 +105,31 @@ def test_outside_window_does_not_migrate_or_request(feed):
     }
     assert feed.requests == []
     assert not feed.store.db.execute("SELECT 1 FROM sqlite_master WHERE name='discovery_ticks'").fetchone()
+
+
+def test_catchup_does_not_shift_regular_schedule_and_priority_is_first(feed):
+    feed.now = datetime(2026, 12, 11, 17, 30, tzinfo=UTC)
+    feed.responses.update(synthetic=[posting(1)], **{"synthetic-second": [posting(2)]})
+    sources = [(SECOND, 120, False), (BOARD, 30, True)]
+
+    def tick():
+        return run_tick(feed.store, sources, clock=lambda: feed.now, http_client=feed.client, wait=lambda _: None)
+
+    assert tick()["due"] == 2
+    feed.now += timedelta(minutes=30)
+    result = tick()
+    assert result["due"] == 2
+    assert "/synthetic/" in feed.requests[2].url.path
+    assert result["due_high"] == 1 and result["due_regular"] == 1
+    feed.now += timedelta(minutes=30)
+    assert tick()["due"] == 1
+
+
+def test_priority_plan_reports_unknown_and_overload(feed):
+    from intent_job_agent.discovery_schedule import capacity
+
+    policy = feed.store.settings.discovery.schedule
+    boards = [(BOARD, 30, True), (SECOND, 120, False)]
+    assert capacity(boards, policy, {})["status"] == "unmeasured"
+    cost = {samples.ledger.scope_key(BOARD): 601, samples.ledger.scope_key(SECOND): 30}
+    assert capacity(boards, policy, cost)["status"] == "over_budget"

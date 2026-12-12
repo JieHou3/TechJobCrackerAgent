@@ -38,7 +38,8 @@ class DiscoverySchedule(_Section):
     timezone: str = "America/Los_Angeles"
     start_hour: int = Field(default=8, ge=0, le=23)
     end_hour: int = Field(default=20, ge=0, le=23)
-    default_interval_minutes: int = Field(default=120, ge=30, le=1440)
+    default_interval_minutes: int = Field(default=120, ge=30, le=1440, multiple_of=30)
+    priority_budget_seconds: int = Field(default=600, ge=1, le=1200)
     budget_seconds: int = Field(default=1200, ge=10, le=1200)
     host_gap_seconds: float = Field(default=2, ge=0, le=60)
 

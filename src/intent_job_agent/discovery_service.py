@@ -241,9 +241,21 @@ def _configured_sources(
 
 
 def preview_plan(settings: Settings, catalog_file: str | None) -> dict:
+    from .discovery_schedule import capacity_preview
+
     boards, catalog, overrides = _configured_sources(settings, catalog_file, allow_missing_boards=True)
+    periods = {
+        ledger.scope_key(b): (s.interval_minutes, s.priority == "high")
+        for s in catalog.sources
+        if (b := s.to_board()) is not None
+    }
+    sources = [
+        (b, *periods.get(ledger.scope_key(b), (settings.discovery.schedule.default_interval_minutes, False)))
+        for b in boards
+    ]
     return {
         "catalog": catalog.preview(),
+        "capacity": capacity_preview(settings, sources),
         "queries": plan_queries(),
         "board_count": len(boards),
         "legacy_overrides": overrides,

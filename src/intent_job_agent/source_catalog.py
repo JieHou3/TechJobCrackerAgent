@@ -71,7 +71,7 @@ class Source(BaseModel):
     coverage_kind: Literal["official_board"] = "official_board"
     role_families: tuple[Role, ...] = ()
     priority: Literal["high", "normal"] = "normal"
-    interval_minutes: int = Field(default=120, ge=30, le=1440)
+    interval_minutes: int = Field(default=120, ge=30, le=1440, multiple_of=30)
     enabled: bool = False
     access_notes: str = Field(default="", max_length=400)
 
@@ -91,6 +91,8 @@ class Source(BaseModel):
 
     @model_validator(mode="after")
     def verification_evidence(self) -> "Source":
+        if self.priority == "high" and self.interval_minutes != 30:
+            raise ValueError("High priority boards require an explicit 30 minute interval")
         if self.provider in ATS_LIST_URL and not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", self.board):
             raise ValueError("ATS board must be a tenant token")
         if self.provider == "avature" and self.board != avature.site_url(self.board):
