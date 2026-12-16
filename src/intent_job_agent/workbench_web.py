@@ -3,12 +3,15 @@
 import argparse
 import json
 import re
+import secrets
+import sqlite3
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .workbench import private
+from .workbench_review import history, save, statuses
 
 
 def public_link(url):
@@ -40,6 +43,7 @@ def snapshot(state):
             post: dict(priority=p, families=json.loads(f), reasons=json.loads(r))
             for post, p, f, r in db.execute("SELECT post,priority,families,reasons FROM evidence")
         }
+        actions = statuses(db)
         cards = []
         for r in db.execute("""SELECT post,version,first_seen,seen,scope,url,
             json_extract(data,'$.title') title,json_extract(data,'$.company') company,
@@ -48,6 +52,7 @@ def snapshot(state):
             card = {**dict(r), **latest.get(r["post"], {})}
             card["url"] = public_link(r["url"])
             card.update(scores[r["post"]])
+            card.update(actions[r["post"]])
             cards.append(card)
         leads = []
         for source, data in db.execute("SELECT source,data FROM leads ORDER BY source,url"):
@@ -75,10 +80,17 @@ def detail(state, post, version):
             for s, u in db.execute("SELECT scope,url FROM paths WHERE post=?", (post,))
         ]
         items = db.execute("SELECT items FROM evidence WHERE post=? AND version=?", (post, version)).fetchone()
-        return dict(evidence=json.loads(items[0]), description=json.loads(entry[0])["description"], paths=paths)
+        return dict(
+            history=history(db, post),
+            evidence=json.loads(items[0]),
+            description=json.loads(entry[0])["description"],
+            paths=paths,
+        )
 
 
-def server(state, port=0):
+def server(state, port=0, *, review=False):
+    token = secrets.token_urlsafe(32) if review else None
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -104,6 +116,25 @@ def server(state, port=0):
                 "Sec-Fetch-Site"
             ) in (None, "same-origin", "none")
 
+        def do_POST(self):
+            if (
+                not token
+                or not self.allowed()
+                or self.path != "/review"
+                or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
+                or self.headers.get("X-Inbox") != token
+                or self.headers.get("Content-Type") != "application/json"
+            ):
+                return self.reply(None, code=403)
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 16384:
+                    raise ValueError
+                result = save(state, json.loads(self.rfile.read(size)))
+            except (ValueError, sqlite3.Error, OSError):
+                return self.reply(None, code=409)
+            return self.reply(result)
+
         def do_GET(self):
             if not self.allowed():
                 return self.reply(None, code=403)
@@ -112,7 +143,7 @@ def server(state, port=0):
                 name, kind = ("workbench.html", "text/html") if path == "/" else ("workbench.js", "text/javascript")
                 return self.reply(Path(__file__).with_name(name).read_text(encoding="utf-8"), kind)
             if path == "/feed":
-                return self.reply(snapshot(state))
+                return self.reply(snapshot(state) | dict(token=token))
             if path == "/detail":
                 q = parse_qs(query)
                 return self.reply(detail(state, q.get("post", [""])[0], q.get("version", [""])[0]))
@@ -124,8 +155,9 @@ def server(state, port=0):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--review", action="store_true")
     args = parser.parse_args()
-    with server(args.state) as http:
+    with server(args.state, review=args.review) as http:
         print(f"http://127.0.0.1:{http.server_port}/", flush=True)
         http.serve_forever()
 

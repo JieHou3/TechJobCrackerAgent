@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS events(run INTEGER,scope TEXT,post TEXT,kind TEXT,ver
   recovery INTEGER,baseline INTEGER,observed TEXT,PRIMARY KEY(run,scope,post,kind));
 CREATE TABLE IF NOT EXISTS cards(post TEXT PRIMARY KEY,job TEXT,scope TEXT,version TEXT,
   url TEXT,first_seen TEXT,seen TEXT,data TEXT,run INTEGER);
+CREATE INDEX IF NOT EXISTS events_by_post ON events(post,kind,run);
+CREATE TABLE IF NOT EXISTS reviews(seq INTEGER PRIMARY KEY,post TEXT,version TEXT,stamp TEXT,at TEXT,
+  previous TEXT,action TEXT,priority TEXT,note TEXT,refs TEXT);
 CREATE TABLE IF NOT EXISTS paths(post TEXT,scope TEXT,url TEXT,PRIMARY KEY(post,scope));
 CREATE TABLE IF NOT EXISTS topics(source TEXT PRIMARY KEY,snapshot INTEGER,at TEXT);
 CREATE TABLE IF NOT EXISTS leads(source TEXT,url TEXT,data TEXT,PRIMARY KEY(source,url));

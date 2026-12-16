@@ -141,7 +141,7 @@ def test_full_paging_and_host(pilot):
         for i in range(11):
             observe(db, f"id{i}", 1)
     wb.sync(*pilot)
-    with server(state) as http, sync_playwright() as pw:
+    with server(state, review=True) as http, sync_playwright() as pw:
         threading.Thread(target=http.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{http.server_port}/"
         try:
@@ -156,6 +156,16 @@ def test_full_paging_and_host(pilot):
             page.fill("#q", "id10")
             assert page.locator(".row").count() == 1
             assert "id10" in page.locator("#detail").inner_text()
+            page.wait_for_selector("#save")
+            page.select_option("#action", "prepare")
+            page.fill("input[placeholder^=本人]", "synthetic correction")
+            page.click("#save")
+            page.wait_for_selector("#notice:not(:empty)", timeout=5000)
+            page.reload()
+            page.wait_for_selector("#save")
+            page.select_option("#queue", "prepare")
+            assert page.locator(".row").count() == 1
+            assert "synthetic correction" in page.locator("aside details").text_content()
             browser.close()
         finally:
             http.shutdown()
@@ -206,3 +216,69 @@ def test_original_time_only():
     assert not recent((now + timedelta(minutes=1)).isoformat(), now)
     assert recent((now - timedelta(hours=5)).isoformat(), now)
     assert not recent((now - timedelta(hours=6)).isoformat(), now)
+
+
+def test_fifty_reviews_and_stale_writes(pilot):
+    from intent_job_agent.workbench_review import save
+    from intent_job_agent.workbench_web import detail, snapshot
+
+    source, state = pilot
+    with closing(sqlite3.connect(source)) as db, db:
+        for i in range(48):
+            observe(db, "s" + str(i), 1)
+    wb.sync(*pilot)
+    before = source.read_bytes()
+    for card in snapshot(state)["cards"]:
+        request = dict(
+            post=card["post"],
+            version="1",
+            expected=0,
+            action="later",
+            note="check education",
+            priority="normal",
+            refs=[],
+            stamp=card["stamp"],
+        )
+        save(state, request)
+    assert source.read_bytes() == before
+    assert len([c for c in snapshot(state)["cards"] if c["action"] == "later"]) == 50
+    with pytest.raises(ValueError):
+        save(state, request)
+    post = request["post"]
+    old = detail(state, post, "1")["history"][-1]
+    request.update(expected=old["seq"], action="prepare", note="corrected", refs=["project-1"])
+    save(state, request)
+    history = detail(state, post, "1")["history"]
+    assert len(history) == 2 and history[-1]["previous"] == "later"
+    assert history[0]["note"] == "check education" and history[-1]["refs"] == ["project-1"]
+    with closing(sqlite3.connect(source)) as db, db:
+        observe(db, post, 2)
+    with pytest.raises(ValueError):
+        save(state, dict(request, expected=history[-1]["seq"]))
+    wb.sync(*pilot)
+    assert detail(state, post, "1") is None
+    assert detail(state, post, "2")["history"][-1]["note"] == "corrected"
+    assert next(c for c in snapshot(state)["cards"] if c["post"] == post)["action"] == "pending"
+
+
+def test_local_review_permissions(pilot):
+    import threading
+
+    import httpx
+
+    from intent_job_agent.workbench_web import server
+
+    wb.sync(*pilot)
+    with server(pilot[1], review=True) as http:
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{http.server_port}"
+        try:
+            with httpx.Client(base_url=url, trust_env=False) as client:
+                feed = client.get("/feed").json()
+                assert client.post("/review", json={}).status_code == 403
+                headers = {"X-Inbox": feed["token"], "Origin": "https://evil.example"}
+                assert client.post("/review", json={}, headers=headers).status_code == 403
+                headers["Origin"] = url
+                assert client.post("/review", json={"action": "submit"}, headers=headers).status_code == 409
+        finally:
+            http.shutdown()

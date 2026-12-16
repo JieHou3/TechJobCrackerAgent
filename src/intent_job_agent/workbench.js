@@ -6,6 +6,42 @@ const names={priority:"优先",review:"优先待核",broad:"其他机会",exclud
 const label=r=>r.post?((r.recovery?"补采 · ":"")+({new:"首见",changed:"变化",reopened:"重新开放"}[r.kind]||"存量")):"未核线索";
 let feed, page=0, focus=0;
 const size=10;
+const actions={pending:"未处理",read:"已读",check:"待核",prepare:"准备材料",referral:"等内推",later:"稍后看",done:"已处理"};
+function option(select,value,text){const o=node("option",text);o.value=value;select.append(o)}
+for(const [key,text] of Object.entries(actions))option(el("queue"),key,text);
+function reviews(panel,r,d){
+  const log=node("details","");log.append(node("summary","审阅历史 · "+d.history.length));
+  for(const entry of d.history.slice().reverse()){
+    log.append(node("p",fmt(entry.at)+" · "+entry.version.slice(0,8)+" · "+actions[entry.previous]+" → "+actions[entry.action]+" · "+(entry.priority==="high"?"优先":"普通")+"　"+entry.note+"　"+entry.refs.join(", ")))
+  }
+  if(feed.token){
+    const box=node("div","");box.className="bar";
+    const select=node("select","");select.id="action";select.setAttribute("aria-label","本次审阅");
+    for(const [key,name] of Object.entries(actions)){
+      if(r.priority!=="excluded"||!["prepare","referral"].includes(key))option(select,key,name)
+    }
+    select.value=r.action;
+    const priority=node("select","");option(priority,"normal","普通");option(priority,"high","优先");
+    const note=node("input","");note.placeholder="本人备注或修正";note.maxLength=1000;
+    const refs=node("input","");refs.placeholder="事实引用编号，用逗号分隔";
+    const last=d.history.at(-1);
+    if(last&&last.stamp===r.stamp){note.value=last.note;refs.value=last.refs.join(", ");priority.value=last.priority}
+    const save=node("button","保存审阅");save.id="save";
+    save.onclick=async()=>{
+      save.disabled=true;
+      const data={post:r.post,version:r.version,expected:r.seq,stamp:r.stamp,action:select.value,
+        note:note.value,priority:priority.value,refs:refs.value.split(/[,，]/).map(x=>x.trim()).filter(Boolean)};
+      try{
+        const res=await fetch("/review",{method:"POST",headers:{"Content-Type":"application/json","X-Inbox":feed.token},body:JSON.stringify(data)});
+        if(!res.ok)throw Error();
+        Object.assign(r,await res.json());
+        if(box.isConnected){render();el("notice").textContent="已保存 · "+r.company+" / "+actions[r.action]}
+      }catch{box.append(node("p","未确认保存。请保留备注，重新同步并核对最新记录。"))}
+    };
+    box.append(select,priority,note,refs,save);panel.append(box)
+  }
+  panel.append(log)
+}
 async function show(r,btn,clicked){
   const ticket=++focus;
   const panel=el("detail");
@@ -24,7 +60,7 @@ async function show(r,btn,clicked){
     for(const p of d.paths)if(p.url){
       const a=node("a","打开官网 ↗　"+p.scope.slice(0,8));a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";paths.append(a)
     }
-    panel.append(paths,node("h3",(names[r.priority]||"")+" · 资格证据"));
+    panel.append(paths);reviews(panel,r,d);panel.append(node("h3",(names[r.priority]||"")+" · 资格证据"));
     for(const item of d.evidence){
       const line=node("p","");
       line.append(node("b",({met:"符合",review:"待核",unmet:"不符"}[item.status])+" · "+(names[item.field]||item.field)+"　"),node("span",item.quote||"没有足够信息"));
@@ -37,6 +73,7 @@ function render(){
   const view=el("view").value,level=el("level").value,terms=el("q").value.trim().toLowerCase().split(/\s+/);
   const rows=(view==="leads"?feed.leads:feed.cards).filter(r=>{
     if(view!=="leads" && ((r.priority==="excluded")!==(view==="excluded")))return false;
+    if(el("queue").value&&el("queue").value!==r.action)return false;
     if(el("company").value&&el("company").value!==r.company)return false;
     if(view!=="leads"&&((el("family").value&&!r.families.includes(el("family").value))||(el("priority").value&&r.priority!==el("priority").value)||(el("reason").value&&!r.reasons.includes(el("reason").value))))return false;
     if(!["leads","all","excluded"].includes(view)&&!(view==="recovery"?r.recovery:r.kind===view))return false;
@@ -53,7 +90,7 @@ function render(){
   focus++;el("list").replaceChildren();el("detail").replaceChildren(node("p","没有符合筛选条件的岗位"));
   for(const r of rows.slice(page*size,page*size+size)){
     const b=node("button","");b.className="row";
-    b.append(node("small",r.company+"　·　"+label(r)+"　"+(names[r.priority]||"")),node("b",r.title),
+    b.append(node("small",r.company+"　·　"+label(r)+"　"+(names[r.priority]||"")+"　"+(actions[r.action]||"")),node("b",r.title),
       node("small",r.location+"　·　"+fmt(r.first_seen||r.reported)));
     b.onclick=()=>show(r,b,true);el("list").append(b)
   }
