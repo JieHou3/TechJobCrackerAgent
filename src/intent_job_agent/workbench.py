@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS cards(post TEXT PRIMARY KEY,job TEXT,scope TEXT,versi
 CREATE INDEX IF NOT EXISTS events_by_post ON events(post,kind,run);
 CREATE TABLE IF NOT EXISTS reviews(seq INTEGER PRIMARY KEY,post TEXT,version TEXT,stamp TEXT,at TEXT,
   previous TEXT,action TEXT,priority TEXT,note TEXT,refs TEXT);
+CREATE TABLE IF NOT EXISTS outbox(run INTEGER,post TEXT,kind TEXT,version TEXT,stamp TEXT,reason TEXT,
+    status TEXT,batch TEXT,due TEXT,created TEXT,PRIMARY KEY(run,post,kind));
+CREATE TABLE IF NOT EXISTS attempts(channel TEXT,recipient TEXT,batch TEXT,status TEXT,started TEXT,finished TEXT,
+    receipt TEXT,PRIMARY KEY(channel,recipient,batch));
 CREATE TABLE IF NOT EXISTS paths(post TEXT,scope TEXT,url TEXT,PRIMARY KEY(post,scope));
 CREATE TABLE IF NOT EXISTS topics(source TEXT PRIMARY KEY,snapshot INTEGER,at TEXT);
 CREATE TABLE IF NOT EXISTS leads(source TEXT,url TEXT,data TEXT,PRIMARY KEY(source,url));
@@ -118,7 +122,9 @@ def _sources(src):
     }
 
 
-def sync(source: Path, state: Path):
+def sync(source: Path, state: Path, *, now=None):
+    from .workbench_outbox import stage
+
     target = state / "workbench.sqlite"
     if source.exists() and target.exists() and source.samefile(target):
         raise ValueError("Separate state required")
@@ -196,6 +202,7 @@ def sync(source: Path, state: Path):
                 baseline=baseline,
                 added=added,
                 assessed=assessed,
+                notifications=stage(out, now or datetime.now(UTC)),
                 active=len(keys),
                 isolated=isolated,
                 leads=topics,

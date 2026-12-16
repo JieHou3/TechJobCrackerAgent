@@ -282,3 +282,66 @@ def test_local_review_permissions(pilot):
                 assert client.post("/review", json={"action": "submit"}, headers=headers).status_code == 409
         finally:
             http.shutdown()
+
+
+def test_quiet_recovery_and_cancellation(pilot):
+    from datetime import datetime
+
+    from intent_job_agent.workbench_outbox import preview, replay
+
+    source, state = pilot
+    night = datetime.fromisoformat("2026-12-16T05:00:00+00:00")
+    wb.sync(*pilot, now=night)
+    assert preview(state) == []
+    with closing(sqlite3.connect(source)) as db, db:
+        db.execute("CREATE TABLE discovery_ticks(slot,state,finished_at,missed_slots,report)")
+        db.execute("INSERT INTO discovery_ticks VALUES('s','partial','f',4,?)", (json.dumps({"run_id": 2}),))
+        for key in ("a", "b"):
+            observe(db, key, 2)
+        db.execute("UPDATE discovery_events SET kind='new' WHERE run_id=2")
+    wb.sync(*pilot, now=night)
+    wb.sync(*pilot, now=night)
+    digest = preview(state)
+    assert len(digest) == 1 and digest[0]["count"] == 2
+    assert digest[0]["due"].startswith("2026-12-16T16:00")
+    assert replay(state, 2)["digests"] == 1
+    assert preview(state) == digest
+    with closing(sqlite3.connect(source)) as db, db:
+        for key in ("a", "b"):
+            observe(db, key, 3, state="closed")
+    assert wb.sync(*pilot, now=night)["notifications"]["cancelled"] == 2
+    assert not preview(state)
+
+
+def test_delivery_receipts_and_crash(pilot, monkeypatch):
+    from intent_job_agent import workbench_outbox as ob
+
+    source, state = pilot
+    wb.sync(*pilot)
+    with closing(sqlite3.connect(source)) as db, db:
+        observe(db, "a", 2)
+    with monkeypatch.context() as m:
+        m.setattr(ob, "stage", lambda *_: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            wb.sync(*pilot)
+    assert wb.sync(*pilot)["added"] == 1
+    assert len(ob.preview(state)) == 1
+    calls = []
+
+    def fail():
+        calls.append(1)
+        raise TimeoutError
+
+    assert ob.attempt(state, "fake", "unit", "a", fail) == "unknown"
+    assert ob.attempt(state, "fake", "unit", "a", fail) == "unknown"
+    assert len(calls) == 1
+
+    def offline():
+        raise ConnectionRefusedError
+
+    assert ob.attempt(state, "fake", "unit", "b", offline) == "offline"
+    assert ob.attempt(state, "fake", "unit", "c", lambda: "receipt") == "accepted"
+    with pytest.raises(KeyboardInterrupt):
+        ob.attempt(state, "fake", "unit", "d", lambda: (_ for _ in ()).throw(KeyboardInterrupt()))
+    assert ob.attempt(state, "fake", "unit", "d", fail) == "unknown"
+    assert len(calls) == 1

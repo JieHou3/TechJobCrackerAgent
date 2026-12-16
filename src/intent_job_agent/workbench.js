@@ -114,7 +114,9 @@ async function load(){
   feed.cards.sort((a,b)=>rank[a.priority]-rank[b.priority]);
   const h=feed.health,t=h.tick;
   el("time").textContent="最近采集时隙 "+fmt(t?.slot)+" · 工作台读取 "+fmt(h.read_at)+" · 官网 "+h.active+" · 专题 "+h.leads;
-  el("health").textContent=["最近时隙状态 "+(t?.state||"未知")+" · 该轮前漏跑 "+(t?.missed_slots??"未知"),
+  const n=h.notifications||{};
+  el("health").textContent=["静默预览 · 拟提醒 "+(n.proposed||0)+" · 已撤销 "+(n.cancelled||0)+" · 未提醒 "+(n.suppressed||0)+" · 首次静默事件 "+(n.baseline||0),
+    ...Object.entries(n.reasons||{}).map(([k,v])=>(names[k]||({stale:"失效",not_new:"非新增",reviewed:"已处理"}[k]||k))+" "+v),"最近时隙状态 "+(t?.state||"未知")+" · 该轮前漏跑 "+(t?.missed_slots??"未知"),
     ...h.topics.map(v=>v.source+"　"+fmt(v.at)),
     ...Object.entries(h.sources).map(([s,v])=>s.slice(0,8)+"　"+v.attempt+"　最近完整 "+fmt(v.complete_at))].join("\n");
   render()
