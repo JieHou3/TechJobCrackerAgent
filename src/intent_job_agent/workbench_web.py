@@ -1,0 +1,128 @@
+"""Local read-only UI. Never use a request parameter as a filesystem path."""
+
+import argparse
+import json
+import re
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from .workbench import private
+
+
+def public_link(url):
+    if not isinstance(url, str) or re.search(r"[\s\\\x00-\x1f\x7f]", url):
+        return None
+    try:
+        p = urlsplit(url)
+        if p.scheme != "https" or p.port not in (None, 443) or p.username is not None:
+            return None
+        host = p.hostname or ""
+        if not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}", host):
+            return None
+        if host.endswith((".local", ".localhost", ".internal", ".home", ".test", ".invalid", ".arpa")):
+            return None
+        return url
+    except ValueError:
+        return None
+
+
+def snapshot(state):
+    with closing(private(state)) as db:
+        db.execute("BEGIN")
+        health = json.loads(db.execute("SELECT value FROM meta WHERE key='health'").fetchone()[0])
+        latest = {}
+        for row in db.execute("""SELECT post,kind,recovery,baseline FROM events
+                WHERE kind IN ('new','changed','reopened','baseline') ORDER BY run"""):
+            latest[row["post"]] = dict(row)
+        cards = []
+        for r in db.execute("""SELECT post,version,first_seen,seen,scope,url,
+            json_extract(data,'$.title') title,json_extract(data,'$.company') company,
+            json_extract(data,'$.location') location,json_extract(data,'$.source') source
+            FROM cards ORDER BY first_seen DESC,post"""):
+            card = {**dict(r), **latest.get(r["post"], {})}
+            card["url"] = public_link(r["url"])
+            cards.append(card)
+        leads = []
+        for source, data in db.execute("SELECT source,data FROM leads ORDER BY source,url"):
+            row = json.loads(data)
+            leads.append(
+                dict(
+                    source=source,
+                    title=row["title"],
+                    company=row["company"],
+                    location=", ".join(row["locations"]),
+                    reported=row.get("source_reported_at"),
+                )
+            )
+        return dict(cards=cards, leads=leads, health=health)
+
+
+def detail(state, post, version):
+    with closing(private(state)) as db:
+        db.execute("BEGIN")
+        entry = db.execute("SELECT data FROM cards WHERE post=? AND version=?", (post, version)).fetchone()
+        if not entry:
+            return None
+        paths = [
+            dict(scope=s, url=public_link(u))
+            for s, u in db.execute("SELECT scope,url FROM paths WHERE post=?", (post,))
+        ]
+        return dict(description=json.loads(entry[0])["description"], paths=paths)
+
+
+def server(state, port=0):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, result, kind="application/json", code=200):
+            data = (json.dumps(result, ensure_ascii=False) if kind == "application/json" else result).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", kind + "; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; style-src 'unsafe-inline'; "
+                "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+            )
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def allowed(self):
+            return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}" and self.headers.get(
+                "Sec-Fetch-Site"
+            ) in (None, "same-origin", "none")
+
+        def do_GET(self):
+            if not self.allowed():
+                return self.reply(None, code=403)
+            path, _, query = self.path.partition("?")
+            if path in ("/", "/app.js"):
+                name, kind = ("workbench.html", "text/html") if path == "/" else ("workbench.js", "text/javascript")
+                return self.reply(Path(__file__).with_name(name).read_text(encoding="utf-8"), kind)
+            if path == "/feed":
+                return self.reply(snapshot(state))
+            if path == "/detail":
+                q = parse_qs(query)
+                return self.reply(detail(state, q.get("post", [""])[0], q.get("version", [""])[0]))
+            return self.reply(None, code=404)
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--state", type=Path, required=True)
+    args = parser.parse_args()
+    with server(args.state) as http:
+        print(f"http://127.0.0.1:{http.server_port}/", flush=True)
+        http.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
