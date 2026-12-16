@@ -6,12 +6,19 @@ import json
 import re
 import secrets
 import sqlite3
+import threading
+import webbrowser
 from contextlib import closing
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import yaml
+
 from .workbench import private
+from .workbench_alerts import POLICY, cycle
+from .workbench_report import report
 from .workbench_review import history, save, statuses
 
 
@@ -147,6 +154,19 @@ def server(state, port=0, *, review=False):
             if path in ("/", "/app.js"):
                 name, kind = ("workbench.html", "text/html") if path == "/" else ("workbench.js", "text/javascript")
                 return self.reply(Path(__file__).with_name(name).read_text(encoding="utf-8"), kind)
+            if path == "/metrics":
+                return self.reply(report(state))
+            if path == "/health":
+                with closing(private(state)) as db:
+                    h = json.loads(db.execute("SELECT value FROM meta WHERE key='health'").fetchone()[0])
+                    return self.reply(
+                        dict(
+                            at=h["read_at"],
+                            added=h["added"],
+                            active=h["active"],
+                            runs=sum(x["run"] for x in h["sources"].values()),
+                        )
+                    )
             if path == "/feed":
                 return self.reply(snapshot(state) | dict(token=token))
             if path == "/detail":
@@ -161,10 +181,32 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--review", action="store_true")
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
+    stop = threading.Event()
+    if args.source:
+        delay = max(10, yaml.safe_load(POLICY.read_text(encoding="utf8"))["poll_seconds"])
+        cycle(args.source, args.state, datetime.now(UTC))
+
+        def watch():
+            while not stop.wait(delay):
+                try:
+                    cycle(args.source, args.state, datetime.now(UTC))
+                except (ValueError, OSError, sqlite3.Error, yaml.YAMLError):
+                    print("Local sync paused for this interval", flush=True)
+
+        threading.Thread(target=watch, daemon=True).start()
     with server(args.state, review=args.review) as http:
         print(f"http://127.0.0.1:{http.server_port}/", flush=True)
-        http.serve_forever()
+        if args.open:
+            webbrowser.open(f"http://127.0.0.1:{http.server_port}/")
+        try:
+            http.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop.set()
 
 
 if __name__ == "__main__":

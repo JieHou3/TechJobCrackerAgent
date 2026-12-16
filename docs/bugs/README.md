@@ -80,3 +80,9 @@ codex/discovery-journey 的 tests/test_discovery_journey.py 复验 DISC-001 至 
 P1.7d 试验两个清单均触发 schema_paused，初版对任一坏行暂停。P1.2d 已知公开样本各有 11 与 26 条无效记录。test_isolated_bad_url_is_not_global_schema_drift 用 100 条有效加 1 条无效链接复现。调整为结构错误仍暂停，少量单条无效保留计数并跳过，超过可见行 1% 暂停。原始失败没有保存内容，不能断言真实文件只有此问题。等待下一窗口实测，保留暂停记录。
 
 P1.7d2 修正永久暂停。test_review_only_resumes_one_source_next_window 将未复核暂停、已复核事件和站点冷却分开。单次复核不发请求，下一窗口才允许受限检查。新异常重新暂停，不删除历史。
+
+## WB-001 · 缺乏美国地点证据的岗位进入优先提醒
+
+P2.6 工作台实测出现仅标城市的国际岗位。分类规则一度把所有未知和部分符合都送入同一优先审阅队列。
+用 test_no_us_signal_does_not_alert 的五个合成反例先重现，再将没有美国线索的相关岗位分至地点待核。当前地点规则保留原证据且不改动意图。
+州名和缩写只是线索，同名异地仍需核实。样例通过不证明全量地理准确率。

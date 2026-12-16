@@ -19,7 +19,7 @@
 ## P2.2 资格证据与优先审阅
 
 工作台私有目录可提供 eligibility.yaml，字段采用 Phase 1 EligibilityFacts。未提供的个人事实保持未知。
-同步时按发布、版本、规则、事实指纹缓存证据。保留待核原文及每项依据。方向命中和标题级别只作分流。
+同步时按发布、版本、规则、事实指纹缓存证据。保留待核原文及每项依据。方向命中和标题级别只作分流。限美国时，优先提醒要求存在美国地点线索。地点缺乏线索时单列待核，保留查找入口。州名线索不替代资格核实。
 明确排除单列检查，不出现在常规机会里。同公司可筛选且逐岗独立核验。5 小时窗口仅适用于经核实的原始发布时间。
 
 ## P2.3 私人审阅
@@ -41,3 +41,9 @@
 仅本人明确启用才可使用 --deliver windows 或 --deliver telegram。启用后不追发过去的静默数据。限单一接收者和单一通道，每分钟至多一次，送达不明不自动重试。
 Telegram 使用进程环境 TECHJOB_BOT_TOKEN、TECHJOB_CHAT_ID 与 --confirm-chat 指定的同一私人会话，按 [Bot API](https://core.telegram.org/bots/api#getchat) 验证。禁止保存令牌。Windows 使用 [NotifyIcon](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.notifyicon.showballoontip)。
 只发编号、数量和原因。连续漏采或多来源问题合为一个故障事件，恢复另记。电脑离线时本机无法实时告警。
+
+## P2.6 阶段验收与材料交接
+
+源码根目录运行 `uv run python -m intent_job_agent.workbench_web --state PRIVATE_DIR --source PATH --review --open`，仅在前台开启本机静默观察及浏览器。关闭控制台停止。省略 --source 只浏览最近一次同步快照。
+`uv run python -m intent_job_agent.workbench_report --state PRIVATE_DIR` 查看分时样本、连续监控缺口、延迟、误报漏报抽查和主动审阅耗时。加 --handoff 读取当前本人选择的材料清单，复核最新发现版本，输出发布号、JD 版本、事实引用编号和优先级。事实编号仅为用户指针，需由后续阶段独立查证。无申请操作。
+工作台仅在本人保存时记录审阅结果、可选通知质量和该详情前台累计秒数。页面加载不作选择。三日证据按太平洋时间完整窗口核实，不用单个心跳代替全天。无样本指标留空。来源观察至进入队列是代理指标，不代表精确事务提交时间或手机已读。

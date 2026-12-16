@@ -9,9 +9,10 @@ import yaml
 from .discovery_eligibility import EARLY, MID_SENIOR, RULE_VERSION, EligibilityFacts, assess
 from .discovery_matrix import _terms
 from .domain import Job
-from .source_catalog import ROLE_TITLES
+from .pretag import _US_STATES
+from .source_catalog import ROLE_TITLES, US_STATES_AND_DC
 
-RULES = RULE_VERSION + "-inbox-2"
+RULES = RULE_VERSION + "-inbox-3"
 FAMILIES = {
     key: _terms(terms + (("ML Engineer", "MLE", "Forward Deployed") if key == "ai" else ()))
     for key, terms in ROLE_TITLES.items()
@@ -28,6 +29,10 @@ def recent(original: str | None, now: datetime):
         return at.tzinfo is not None and timedelta(0) <= now - at <= timedelta(hours=5)
     except ValueError:
         return False
+
+
+REGION = re.compile(r",\s*(?:" + "|".join(US_STATES_AND_DC) + r"|D\.C\.)(?:\W|$)")
+STATE = re.compile(r"\b(?:" + "|".join(re.escape(v) for v in _US_STATES.values() if v != "georgia") + r")\b", re.I)
 
 
 def screen(job, facts):
@@ -53,6 +58,13 @@ def screen(job, facts):
         priority = "excluded"
     elif not families or not EARLY.search(job.title) or SENIOR.search(job.title) or MID_SENIOR.search(job.title):
         priority = "broad"
+    elif (
+        facts.us_only
+        and not any(e["field"] == "location" and e["status"] == "met" for e in evidence)
+        and not REGION.search(job.location)
+        and not STATE.search(job.location)
+    ):
+        priority = "location_review"
     else:
         priority = "review" if any(e["status"] == "review" for e in evidence) else "priority"
     return priority, families, evidence

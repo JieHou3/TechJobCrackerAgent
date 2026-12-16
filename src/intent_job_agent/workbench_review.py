@@ -19,6 +19,8 @@ class Review(BaseModel):
     stamp: str
     expected: int = Field(ge=0)
     action: Literal["pending", "read", "check", "prepare", "referral", "later", "done"]
+    seconds: int | None = Field(default=None, ge=0, le=86400)
+    audit: Literal["useful", "false_positive", "missed", "correct_skip"] | None = None
     note: str = Field(max_length=1000)
     refs: list[str] = Field(max_length=30)
     priority: Literal["normal", "high"]
@@ -66,7 +68,11 @@ def validate_source(src, post, version, scope, run):
 
 
 def save(state, payload):
+    import re
+
     request = Review.model_validate(payload)
+    if not all(re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", ref) for ref in request.refs):
+        raise ValueError("Only reference identifiers allowed")
     with closing(private(state, False)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
@@ -98,5 +104,6 @@ def save(state, payload):
                     json.dumps(request.refs),
                 ),
             )
+            db.execute("INSERT INTO review_metrics VALUES(?,?,?)", (cursor.lastrowid, request.seconds, request.audit))
             db.commit()
             return dict(seq=cursor.lastrowid, action=request.action)

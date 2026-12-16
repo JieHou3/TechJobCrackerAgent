@@ -36,7 +36,7 @@ def observe(db, key, run, status="complete", state="active"):
             company="X",
             title="ML Engineer Intern",
             url=url,
-            location="CA",
+            location="Chicago, IL",
             source="lever",
             board="x",
             description="Job description.",
@@ -165,6 +165,8 @@ def test_full_paging_and_host(pilot):
             page.wait_for_selector("#save")
             page.select_option("#queue", "prepare")
             assert page.locator(".row").count() == 1
+            page.click("#metrics summary")
+            page.locator("#stats").filter(has_text="P95").wait_for(timeout=5000)
             assert "synthetic correction" in page.locator("aside details").text_content()
             browser.close()
         finally:
@@ -430,3 +432,65 @@ def test_windows_preview_never_executes_message(monkeypatch):
     monkeypatch.setattr(alerts.subprocess, "run", fake)
     monkeypatch.setattr(alerts.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     assert alerts.windows("synthetic only") == "windows-api"
+
+
+def test_handoff_is_current_and_minimal(pilot):
+    from intent_job_agent.workbench_report import handoff, report
+    from intent_job_agent.workbench_review import save
+    from intent_job_agent.workbench_web import snapshot
+
+    source, state = pilot
+    wb.sync(*pilot)
+    assert not handoff(state)
+    assert report(state)["review_p95_seconds"] is None
+    card = snapshot(state)["cards"][0]
+    request = dict(
+        post=card["post"],
+        version=card["version"],
+        expected=0,
+        stamp=card["stamp"],
+        action="prepare",
+        note="private note",
+        priority="high",
+        refs=["project-01"],
+        seconds=15,
+        audit="missed",
+    )
+    save(state, request)
+    assert handoff(state) == [dict(post=card["post"], version="1", priority="high", refs=["project-01"])]
+    stats = report(state)
+    assert stats["review_p95_seconds"] == 15 and stats["audit"] == {"missed": 1}
+    assert not stats["shadow_ready"]
+    with closing(sqlite3.connect(source)) as db, db:
+        observe(db, card["post"], 2, state="missing")
+    assert not handoff(state)
+
+
+def test_complete_days_not_one_pulse(pilot):
+    from datetime import datetime, timedelta
+
+    from intent_job_agent.workbench_report import report
+
+    wb.sync(*pilot)
+    start = datetime.fromisoformat("2024-12-12T16:00:00+00:00")
+    with closing(wb.private(pilot[1], False)) as db, db:
+        for i in range(3):
+            db.executemany(
+                "insert into pulses values(?,'ok',0,0)",
+                (((start + timedelta(days=i, minutes=m)).isoformat(),) for m in range(720)),
+            )
+    assert report(pilot[1])["shadow_ready"]
+    with closing(wb.private(pilot[1], False)) as db, db:
+        db.execute("delete from pulses where at like '2024-12-13T19:%'")
+    assert not report(pilot[1])["shadow_ready"]
+
+
+@pytest.mark.parametrize("location", ["London", "Remote", "Toronto", "Belgrade", "Seoul, South Korea"])
+def test_no_us_signal_does_not_alert(location):
+    from intent_job_agent.domain import Job
+    from intent_job_agent.workbench_evidence import EligibilityFacts, screen
+
+    role = Job(id="test", title="AI Engineer Intern", location=location, tags=[])
+    assert screen(role, EligibilityFacts())[0] == "location_review"
+    for place in ["Chicago, IL", "Mountain View, California", "Washington, D.C.", "USA"]:
+        assert screen(role.model_copy(update={"location": place}), EligibilityFacts())[0] == "review"
