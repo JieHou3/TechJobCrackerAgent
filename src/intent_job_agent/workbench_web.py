@@ -1,6 +1,7 @@
 """Local read-only UI. Never use a request parameter as a filesystem path."""
 
 import argparse
+import hashlib
 import json
 import re
 import secrets
@@ -35,6 +36,9 @@ def snapshot(state):
     with closing(private(state)) as db:
         db.execute("BEGIN")
         health = json.loads(db.execute("SELECT value FROM meta WHERE key='health'").fetchone()[0])
+        pulse = db.execute("SELECT at,condition FROM pulses ORDER BY at DESC LIMIT 1").fetchone()
+        health["pulse"] = dict(pulse) if pulse else None
+        health["receipts"] = dict(db.execute("SELECT status,count(*) FROM attempts GROUP BY status"))
         latest = {}
         for row in db.execute("""SELECT post,kind,recovery,baseline FROM events
                 WHERE kind IN ('new','changed','reopened','baseline') ORDER BY run"""):
@@ -50,6 +54,7 @@ def snapshot(state):
             json_extract(data,'$.location') location,json_extract(data,'$.source') source
             FROM cards ORDER BY first_seen DESC,post"""):
             card = {**dict(r), **latest.get(r["post"], {})}
+            card["short"] = hashlib.sha256(card["post"].encode()).hexdigest()[:10]
             card["url"] = public_link(r["url"])
             card.update(scores[r["post"]])
             card.update(actions[r["post"]])

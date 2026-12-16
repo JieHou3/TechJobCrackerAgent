@@ -51,7 +51,7 @@ async function show(r,btn,clicked){
   if(clicked&&innerWidth<=800)panel.scrollIntoView();
   if(!r.post){panel.append(node("p","专题报告时间　"+fmt(r.reported)+" · 等待官网核实"));return}
   panel.append(node("p","首次发现　"+fmt(r.first_seen)+"\n最近观察　"+fmt(r.seen)),
-    node("small","发布 "+r.post+" · 版本 "+r.version.slice(0,12)));
+    node("small","提醒编号 "+r.short+" · 发布 "+r.post+" · 版本 "+r.version.slice(0,12)));
   try{
     const d=await (await fetch("/detail?"+new URLSearchParams({post:r.post,version:r.version}))).json();
     if(ticket!==focus)return;
@@ -79,7 +79,7 @@ function render(){
     if(!["leads","all","excluded"].includes(view)&&!(view==="recovery"?r.recovery:r.kind===view))return false;
     if(level==="intern"&&!/\bintern(ship)?s?\b/i.test(r.title))return false;
     if(level==="grad"&&!/new.?grad|entry.?level|early.?career|junior|university.?grad/i.test(r.title))return false;
-    const hay=[r.company,r.title,r.location,r.post,r.url].join(" ").toLowerCase();
+    const hay=[r.company,r.title,r.location,r.short,r.post,r.url].join(" ").toLowerCase();
     return terms.every(t=>hay.includes(t))
   });
   const total=Math.max(1,Math.ceil(rows.length/size));
@@ -115,7 +115,9 @@ async function load(){
   const h=feed.health,t=h.tick;
   el("time").textContent="最近采集时隙 "+fmt(t?.slot)+" · 工作台读取 "+fmt(h.read_at)+" · 官网 "+h.active+" · 专题 "+h.leads;
   const n=h.notifications||{};
-  el("health").textContent=["静默预览 · 拟提醒 "+(n.proposed||0)+" · 已撤销 "+(n.cancelled||0)+" · 未提醒 "+(n.suppressed||0)+" · 首次静默事件 "+(n.baseline||0),
+  el("health").textContent=["本机监控 "+(h.pulse?.condition||"未运行")+" · "+fmt(h.pulse?.at)+" · 电脑离线时无法告警",
+    "通道接受 "+(h.receipts?.accepted||0)+" · 送达未知 "+(h.receipts?.unknown||0)+" · 离线 "+(h.receipts?.offline||0),
+    "判定记录 · 拟提醒 "+(n.proposed||0)+" · 已撤销 "+(n.cancelled||0)+" · 未提醒 "+(n.suppressed||0)+" · 首次静默事件 "+(n.baseline||0),
     ...Object.entries(n.reasons||{}).map(([k,v])=>(names[k]||({stale:"失效",not_new:"非新增",reviewed:"已处理"}[k]||k))+" "+v),"最近时隙状态 "+(t?.state||"未知")+" · 该轮前漏跑 "+(t?.missed_slots??"未知"),
     ...h.topics.map(v=>v.source+"　"+fmt(v.at)),
     ...Object.entries(h.sources).map(([s,v])=>s.slice(0,8)+"　"+v.attempt+"　最近完整 "+fmt(v.complete_at))].join("\n");

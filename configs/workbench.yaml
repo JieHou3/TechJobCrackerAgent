@@ -1,0 +1,4 @@
+stale_minutes: 60
+affected_sources: 2
+minimum_interval_seconds: 60
+poll_seconds: 30

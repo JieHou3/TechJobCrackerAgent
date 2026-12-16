@@ -34,3 +34,10 @@
 08:00–20:00 太平洋时间以外合并至下一窗口，补采按轮合并，重复同步不追加。页面显示拟发、抑制与撤销数量。
 使用 `uv run python -m intent_job_agent.workbench_outbox --state PRIVATE_DIR --replay RUN` 离线核查历史新增对当前版本的影响。历史回放不写入发送队列。
 发送尝试必须先留记录，再调用适配器。超时或进程中断视为送达未知，不盲目重试。
+
+## P2.5 提醒通道与采集告警
+
+运行 `uv run python -m intent_job_agent.workbench_alerts --source PATH --state PRIVATE_DIR` 单次同步并预览。加 --watch 后本机前台循环，Ctrl+C 退出。默认不发送。
+仅本人明确启用才可使用 --deliver windows 或 --deliver telegram。启用后不追发过去的静默数据。限单一接收者和单一通道，每分钟至多一次，送达不明不自动重试。
+Telegram 使用进程环境 TECHJOB_BOT_TOKEN、TECHJOB_CHAT_ID 与 --confirm-chat 指定的同一私人会话，按 [Bot API](https://core.telegram.org/bots/api#getchat) 验证。禁止保存令牌。Windows 使用 [NotifyIcon](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.notifyicon.showballoontip)。
+只发编号、数量和原因。连续漏采或多来源问题合为一个故障事件，恢复另记。电脑离线时本机无法实时告警。

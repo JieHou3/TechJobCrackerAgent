@@ -345,3 +345,88 @@ def test_delivery_receipts_and_crash(pilot, monkeypatch):
         ob.attempt(state, "fake", "unit", "d", lambda: (_ for _ in ()).throw(KeyboardInterrupt()))
     assert ob.attempt(state, "fake", "unit", "d", fail) == "unknown"
     assert len(calls) == 1
+
+
+def test_health_transition_and_private_preview(pilot):
+    from datetime import datetime, timedelta
+
+    from intent_job_agent.workbench_alerts import cycle
+
+    now = datetime.fromisoformat("2026-12-15T18:15:00+00:00")
+    report = cycle(*pilot, now)
+    assert report["health"] == "gap"
+    assert cycle(*pilot, now)["incident"] is None
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        db.execute("CREATE TABLE discovery_ticks(slot,state,finished_at,missed_slots,report)")
+        db.execute("INSERT INTO discovery_ticks VALUES(?, 'success','done',0,null)", (now.isoformat(),))
+        observe(db, "a", 2)
+    result = cycle(*pilot, now + timedelta(minutes=1))
+    assert result["incident"] == "recovered" and result["sent"] == 0
+    assert "Engineer" not in str(result) and "https" not in str(result)
+    calls = []
+
+    def send(text):
+        return calls.append(text) or "test"
+
+    for i in (2, 3):
+        cycle(*pilot, now + timedelta(minutes=i), ("fake", "recipient", send))
+    assert not calls
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        observe(db, "b", 3)
+    for i in (4, 5):
+        cycle(*pilot, now + timedelta(minutes=i), ("fake", "recipient", send))
+    assert len(calls) == 1 and "Engineer" not in calls[0]
+    from intent_job_agent.workbench_web import snapshot
+
+    assert any(card["short"] in calls[0] for card in snapshot(pilot[1])["cards"])
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        observe(db, "b", 4)
+    cycle(*pilot, now + timedelta(minutes=4, seconds=30), ("fake", "recipient", send))
+    assert len(calls) == 1
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        observe(db, "b", 5, state="closed")
+    cycle(*pilot, now + timedelta(minutes=6), ("fake", "recipient", send))
+    assert len(calls) == 1
+
+
+def test_telegram_recipient(monkeypatch):
+    from intent_job_agent import workbench_alerts as alerts
+
+    monkeypatch.setenv("TECHJOB_BOT_TOKEN", "12345:synthetic")
+    monkeypatch.setenv("TECHJOB_CHAT_ID", "1234")
+    calls = []
+
+    def fake(token, method, payload):
+        calls.append(method)
+        return {"id": 1234, "type": "group"}
+
+    monkeypatch.setattr(alerts, "_api", fake)
+    with pytest.raises(ValueError):
+        alerts.telegram("123")
+    assert not calls
+    with pytest.raises(ValueError):
+        alerts.telegram("1234")
+    assert calls == ["getChat"]
+
+    def valid(token, method, payload):
+        return {"id": 1234, "type": "private"} if method == "getChat" else {"message_id": 8, "chat": {"id": 1234}}
+
+    monkeypatch.setattr(alerts, "_api", valid)
+    assert alerts.telegram("1234")[2]("test") == "8"
+
+
+def test_windows_preview_never_executes_message(monkeypatch):
+    from types import SimpleNamespace
+
+    from intent_job_agent import workbench_alerts as alerts
+
+    def fake(args, **kwargs):
+        assert kwargs["env"]["WORKBENCH_NOTICE"] == "synthetic only"
+        assert "synthetic only" not in args[-1]
+        assert "TECHJOB_BOT_TOKEN" not in kwargs["env"]
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(alerts, "os", SimpleNamespace(name="nt", environ={"SystemRoot": "C:/Windows"}))
+    monkeypatch.setattr(alerts.subprocess, "run", fake)
+    monkeypatch.setattr(alerts.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    assert alerts.windows("synthetic only") == "windows-api"

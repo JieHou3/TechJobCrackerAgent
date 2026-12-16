@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS outbox(run INTEGER,post TEXT,kind TEXT,version TEXT,s
     status TEXT,batch TEXT,due TEXT,created TEXT,PRIMARY KEY(run,post,kind));
 CREATE TABLE IF NOT EXISTS attempts(channel TEXT,recipient TEXT,batch TEXT,status TEXT,started TEXT,finished TEXT,
     receipt TEXT,PRIMARY KEY(channel,recipient,batch));
+CREATE TABLE IF NOT EXISTS incidents(id INTEGER PRIMARY KEY,condition TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS pulses(at TEXT PRIMARY KEY,condition TEXT,added INTEGER,proposed INTEGER);
+CREATE TABLE IF NOT EXISTS routes(batch TEXT PRIMARY KEY,channel TEXT,recipient TEXT,due TEXT,
+    body TEXT,reserved TEXT,expired INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS paths(post TEXT,scope TEXT,url TEXT,PRIMARY KEY(post,scope));
 CREATE TABLE IF NOT EXISTS topics(source TEXT PRIMARY KEY,snapshot INTEGER,at TEXT);
 CREATE TABLE IF NOT EXISTS leads(source TEXT,url TEXT,data TEXT,PRIMARY KEY(source,url));
