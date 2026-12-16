@@ -36,6 +36,10 @@ def snapshot(state):
         for row in db.execute("""SELECT post,kind,recovery,baseline FROM events
                 WHERE kind IN ('new','changed','reopened','baseline') ORDER BY run"""):
             latest[row["post"]] = dict(row)
+        scores = {
+            post: dict(priority=p, families=json.loads(f), reasons=json.loads(r))
+            for post, p, f, r in db.execute("SELECT post,priority,families,reasons FROM evidence")
+        }
         cards = []
         for r in db.execute("""SELECT post,version,first_seen,seen,scope,url,
             json_extract(data,'$.title') title,json_extract(data,'$.company') company,
@@ -43,6 +47,7 @@ def snapshot(state):
             FROM cards ORDER BY first_seen DESC,post"""):
             card = {**dict(r), **latest.get(r["post"], {})}
             card["url"] = public_link(r["url"])
+            card.update(scores[r["post"]])
             cards.append(card)
         leads = []
         for source, data in db.execute("SELECT source,data FROM leads ORDER BY source,url"):
@@ -69,7 +74,8 @@ def detail(state, post, version):
             dict(scope=s, url=public_link(u))
             for s, u in db.execute("SELECT scope,url FROM paths WHERE post=?", (post,))
         ]
-        return dict(description=json.loads(entry[0])["description"], paths=paths)
+        items = db.execute("SELECT items FROM evidence WHERE post=? AND version=?", (post, version)).fetchone()
+        return dict(evidence=json.loads(items[0]), description=json.loads(entry[0])["description"], paths=paths)
 
 
 def server(state, port=0):

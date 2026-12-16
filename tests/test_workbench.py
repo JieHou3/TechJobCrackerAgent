@@ -159,3 +159,50 @@ def test_full_paging_and_host(pilot):
             browser.close()
         finally:
             http.shutdown()
+
+
+def test_qualifications_and_cache(pilot):
+    from intent_job_agent.workbench_web import detail, snapshot
+
+    source, state = pilot
+    state.mkdir()
+    (state / "eligibility.yaml").write_text("needs_future_sponsorship: true", encoding="utf8")
+    with closing(sqlite3.connect(source)) as db, db:
+        for key, text, title in [
+            ("a", "Must be pursuing a Master's or PhD degree.", "ML Engineer PhD Intern"),
+            ("b", "A PhD in Economics is required.", "Economics Intern"),
+            ("c", "We do not offer visa sponsorship.", "Data Engineer Intern"),
+            ("d", "Export control restrictions may apply.", "Senior Data Scientist"),
+            ("e", "Export control restrictions may apply.", "Data Scientist II"),
+        ]:
+            if key not in ("a", "b"):
+                observe(db, key, 1)
+            db.execute(
+                "UPDATE job_versions SET data=json_set(data,'$.description',?,'$.title',?) WHERE post_id=?",
+                (text, title, key),
+            )
+    assert wb.sync(*pilot)["assessed"] == 5
+    assert wb.sync(*pilot)["assessed"] == 0
+    cards = {c["post"]: c for c in snapshot(state)["cards"]}
+    assert cards["a"]["priority"] == "review"
+    assert cards["a"]["families"] == ["ai"]
+    assert cards["c"]["priority"] == cards["d"]["priority"] == "excluded"
+    assert cards["e"]["priority"] == "broad"
+    assert "export_controls" in cards["e"]["reasons"]
+    for post in ("a", "b"):
+        evidence = detail(state, post, "1")["evidence"]
+        assert any("Master" in item["quote"] for item in evidence) == (post == "a")
+    (state / "eligibility.yaml").write_text("needs_future_sponsorship: false", encoding="utf8")
+    assert wb.sync(*pilot)["assessed"] == 5
+
+
+def test_original_time_only():
+    from datetime import UTC, datetime, timedelta
+
+    from intent_job_agent.workbench_evidence import recent
+
+    now = datetime.now(UTC)
+    assert not recent(None, now)
+    assert not recent((now + timedelta(minutes=1)).isoformat(), now)
+    assert recent((now - timedelta(hours=5)).isoformat(), now)
+    assert not recent((now - timedelta(hours=6)).isoformat(), now)

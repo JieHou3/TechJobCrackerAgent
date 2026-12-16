@@ -7,6 +7,8 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .workbench_evidence import refresh
+
 DDL = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
 CREATE TABLE IF NOT EXISTS progress(scope TEXT PRIMARY KEY,run INTEGER);
@@ -179,6 +181,7 @@ def sync(source: Path, state: Path):
             if changed:
                 _refresh(src, out)
             topics = _topics(src, out)
+            assessed = refresh(out, state)
             keys = set(map(tuple, out.execute("SELECT job,post,version FROM cards")))
             isolated = sum(
                 tuple(r) not in keys
@@ -189,6 +192,7 @@ def sync(source: Path, state: Path):
             report = dict(
                 baseline=baseline,
                 added=added,
+                assessed=assessed,
                 active=len(keys),
                 isolated=isolated,
                 leads=topics,
