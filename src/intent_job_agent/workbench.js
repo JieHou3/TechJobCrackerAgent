@@ -2,7 +2,7 @@
 const el=id=>document.getElementById(id);
 const node=(tag,text)=>{const n=document.createElement(tag); n.textContent=text;return n};
 const fmt=value=>value?new Date(value).toLocaleString("zh-CN",{timeZone:"America/Los_Angeles",hour12:false}):"未知";
-const names={location_review:"地点待核",priority:"优先",review:"优先待核",broad:"其他机会",excluded:"已排除",education_experience:"学历与经验",level:"级别",location:"地点",future_sponsorship:"未来担保",graduation_and_return:"毕业与返校",export_controls:"出口许可",secret_clearance:"安全许可",clearance_evidence:"许可",citizenship_or_residency:"身份要求",current_us_work_authorization:"工作许可"};
+const names={degree_review:"学历待核",role:"职责方向",location_review:"地点待核",priority:"优先",review:"优先待核",broad:"其他机会",excluded:"已排除",education_experience:"学历与经验",level:"级别",location:"地点",future_sponsorship:"未来担保",graduation_and_return:"毕业与返校",export_controls:"出口许可",secret_clearance:"安全许可",clearance_evidence:"许可",citizenship_or_residency:"身份要求",current_us_work_authorization:"工作许可"};
 const label=r=>r.post?((r.recovery?"补采 · ":"")+({new:"首见",changed:"变化",reopened:"重新开放"}[r.kind]||"存量")):"未核线索";
 let feed, page=0, focus=0;
 const size=10;
@@ -137,7 +137,7 @@ async function load(){
       const opt=node("option",select==="reason"?(names[value]||value):value);opt.value=value;el(select).append(opt)
     }
   }
-  const rank={priority:0,review:1,location_review:2,broad:3,excluded:4};
+  const rank={priority:0,review:1,location_review:2,degree_review:2,broad:3,excluded:4};
   feed.cards.sort((a,b)=>rank[a.priority]-rank[b.priority]);
   const h=feed.health,t=h.tick;
   const runs=Object.values(h.sources).reduce((v,s)=>v+s.run,0);

@@ -60,3 +60,17 @@ def test_intern_snapshot_cannot_count_as_new_grad_path(feed):
     assert cells["ai.new_grad"]["paths"] == ["official"]
     assert cells["ai.intern"]["total"] == 1
     assert cells["ai.intern"]["rows"][0]["paths"] == ["official", "curated"]
+
+
+def test_local_matrix_recovers_discipline_and_duties(feed):
+    from intent_job_agent.discovery_matrix import search
+
+    feed.run(
+        synthetic=[
+            posting(1, title="Data Science Intern"),
+            posting(2, title="Software Engineer Intern", text="Develop and maintain data pipelines."),
+        ]
+    )
+    cells = {c["id"]: c for c in search(feed.store.settings, limit=10, now=feed.now)["cells"]}
+    assert cells["applied.intern"]["total"] == 1
+    assert cells["data_platform.intern"]["total"] == 1

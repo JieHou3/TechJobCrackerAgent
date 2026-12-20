@@ -1,20 +1,16 @@
 """Bounded local nationwide keyword search. Never opens a job link."""
 
 import json
-import re
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from sqlite3 import connect
 
 from .discovery_eligibility import _location
+from .discovery_roles import roles, terms
 from .discovery_store import _canonical_url, installed, stamp
 from .domain import InvariantError
 from .source_catalog import plan_queries
-
-
-def _terms(terms):
-    return re.compile(r"\b(?:" + "|".join(re.escape(term).replace(r"\ ", r"[\s/-]+") for term in terms) + r")\b", re.I)
 
 
 def _read(db, start, end, items, checks):
@@ -35,6 +31,7 @@ def _read(db, start, end, items, checks):
                     url=_canonical_url(url),
                     observed_at=seen,
                     post_id=post,
+                    role_matches=roles(job["title"], job.get("description", "")),
                     title=job["title"],
                     company=job.get("company"),
                     location=job.get("location") or "",
@@ -68,6 +65,7 @@ def _read(db, start, end, items, checks):
                     url=job["url"],
                     observed_at=seen,
                     post_id=None,
+                    role_matches=roles(job["title"]),
                     title=job["title"],
                     company=job["company"],
                     location="; ".join(job["locations"]),
@@ -107,9 +105,7 @@ def search(settings, *, limit, offset=0, now=None):
         if item["location_status"] != "unmet":
             candidates.append(item)
     for cell in plan["cells"]:
-        terms = cell["keywords"] + (["ML Engineer", "MLE", "Forward Deployed"] if cell["role_family"] == "ai" else [])
-        role = _terms(terms)
-        stream = _terms(cell["stream_terms"]) if cell["stream_terms"] else None
+        stream = terms(cell["stream_terms"]) if cell["stream_terms"] else None
         topic = {"intern": "internship", "new_grad": "new-grad"}.get(cell["stream"])
         paths = ["official"] if None in sources else []
         if topic in sources and topic or not topic and sources - {None}:
@@ -119,7 +115,7 @@ def search(settings, *, limit, offset=0, now=None):
         for item in candidates:
             if topic and item.get("source") not in {None, topic}:
                 continue
-            if not role.search(item["title"]):
+            if cell["role_family"] not in item["role_matches"]:
                 continue
             if stream and not stream.search(item["title"]) and item.get("source") != topic:
                 continue

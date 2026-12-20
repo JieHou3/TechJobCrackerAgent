@@ -86,3 +86,7 @@ P1.7d2 修正永久暂停。test_review_only_resumes_one_source_next_window 将�
 P2.6 工作台实测出现仅标城市的国际岗位。分类规则一度把所有未知和部分符合都送入同一优先审阅队列。
 用 test_no_us_signal_does_not_alert 的五个合成反例先重现，再将没有美国线索的相关岗位分至地点待核。当前地点规则保留原证据且不改动意图。
 州名和缩写只是线索，同名异地仍需核实。样例通过不证明全量地理准确率。
+
+## DISC-009 · P1.9a · 跨标题和职责的岗位召回
+
+固定词组会漏掉 Data Science、ML Frameworks 等方向，直接扩大又会把博士限定推至前排。先用 9 组反例和学历反例复现，统一标题与职责证据。见 tests/test_role_recall.py 及 tests/test_discovery_matrix.py。工作台、矩阵和资格专项共 56 项通过。保留非美、职级和博士风险，未证明整体召回率。

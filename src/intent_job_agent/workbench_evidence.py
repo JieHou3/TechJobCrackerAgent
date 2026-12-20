@@ -7,18 +7,14 @@ from datetime import datetime, timedelta
 import yaml
 
 from .discovery_eligibility import EARLY, MID_SENIOR, RULE_VERSION, EligibilityFacts, assess
-from .discovery_matrix import _terms
+from .discovery_roles import OTHER, roles
 from .domain import Job
 from .pretag import _US_STATES
-from .source_catalog import ROLE_TITLES, US_STATES_AND_DC
+from .source_catalog import US_STATES_AND_DC
 
-RULES = RULE_VERSION + "-inbox-3"
-FAMILIES = {
-    key: _terms(terms + (("ML Engineer", "MLE", "Forward Deployed") if key == "ai" else ()))
-    for key, terms in ROLE_TITLES.items()
-}
+RULES = RULE_VERSION + "-inbox-4"
 DEGREE = re.compile(r"\b(master(?:[’']?s)?|ph\.?\s?d|doctoral|bachelor(?:[’']?s)?|M\.?S\.?)\b", re.I)
-SENIOR = re.compile(r"\b(senior|sr\.?|mid[- ]level|intermediate|principal|staff engineer)\b", re.I)
+SENIOR = re.compile(r"\b(senior|sr\.?|mid[- ]level|intermediate|principal|staff engineer|II|III|IV)\b", re.I)
 
 
 def recent(original: str | None, now: datetime):
@@ -31,6 +27,8 @@ def recent(original: str | None, now: datetime):
         return False
 
 
+DOCTORATE = re.compile(r"\b(?:ph\.?\s?d|doctorate|doctoral)\b", re.I)
+ALTERNATIVE = re.compile(r"\b(?:master(?:[’']?s)?|bachelor(?:[’']?s)?|[MB]\.?S\.?|undergraduate)\b", re.I)
 REGION = re.compile(r",\s*(?:" + "|".join(US_STATES_AND_DC) + r"|D\.C\.)(?:\W|$)")
 STATE = re.compile(r"\b(?:" + "|".join(re.escape(v) for v in _US_STATES.values() if v != "georgia") + r")\b", re.I)
 
@@ -38,7 +36,11 @@ STATE = re.compile(r"\b(?:" + "|".join(re.escape(v) for v in _US_STATES.values()
 def screen(job, facts):
     result = assess(job, facts)
     evidence = result["evidence"]
-    families = [k for k, pattern in FAMILIES.items() if pattern.search(job.title)]
+    matches = roles(job.title, job.description)
+    families = list(matches)
+    for key, quote in matches.items():
+        if quote:
+            evidence.append(dict(field="role", status="review", rule="duties_" + key, quote=quote))
     for line in re.split(r"(?<!\bPh\.D\.)(?<!\bM\.S\.)(?<=[.!?])\s+|\n", job.description):
         match = DEGREE.search(line)
         if match and not any(line.strip() in item["quote"] for item in evidence):
@@ -56,7 +58,13 @@ def screen(job, facts):
         evidence.append(dict(field="future_sponsorship", status="review", rule="facts_unknown", quote=""))
     if result["status"] == "excluded":
         priority = "excluded"
-    elif not families or not EARLY.search(job.title) or SENIOR.search(job.title) or MID_SENIOR.search(job.title):
+    elif (
+        not families
+        or OTHER.search(job.title)
+        or not EARLY.search(job.title)
+        or SENIOR.search(job.title)
+        or MID_SENIOR.search(job.title)
+    ):
         priority = "broad"
     elif (
         facts.us_only
@@ -65,6 +73,16 @@ def screen(job, facts):
         and not STATE.search(job.location)
     ):
         priority = "location_review"
+    elif (
+        DOCTORATE.search(job.title)
+        or any(
+            DOCTORATE.search(e["quote"]) and re.search(r"required|must|pursuing|enrolled|only", e["quote"], re.I)
+            for e in evidence
+            if e["field"] == "education_experience"
+        )
+    ) and not ALTERNATIVE.search(job.title + " " + job.description):
+        priority = "degree_review"
+        evidence.append(dict(field="education_experience", status="review", rule="verify_doctorate", quote=job.title))
     else:
         priority = "review" if any(e["status"] == "review" for e in evidence) else "priority"
     return priority, families, evidence

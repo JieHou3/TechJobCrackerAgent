@@ -26,9 +26,27 @@ ATS_LIST_URL = {
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/{board}",
 }
 ROLE_TITLES = {
-    "ai": ("AI Engineer", "Forward Deployed Engineer", "Machine Learning Engineer", "Applied AI", "AI Solutions"),
+    "ai": (
+        "AI Engineer",
+        "Forward Deployed Engineer",
+        "Machine Learning Engineer",
+        "Applied AI",
+        "AI Solutions",
+        "ML Engineer",
+        "MLE",
+        "Forward Deployed",
+        "ML Systems",
+        "ML Frameworks",
+        "Machine Learning",
+        "AI Engineering",
+        "ML Infrastructure",
+        "ML Platform",
+        "AI Infrastructure",
+    ),
     "applied": (
         "Data Scientist",
+        "Data Science",
+        "Applied Science",
         "Applied Scientist",
         "Research Engineer",
         "Decision Scientist",
@@ -36,6 +54,10 @@ ROLE_TITLES = {
     ),
     "industrial": (
         "Yield Engineer",
+        "Process Integration Engineer",
+        "Semiconductor Process",
+        "Yield Analysis",
+        "Industrial Data Science",
         "Process Control",
         "Manufacturing Data",
         "Scientific ML",
@@ -43,7 +65,15 @@ ROLE_TITLES = {
         "Predictive Maintenance",
         "Metrology",
     ),
-    "data_platform": ("Data Engineer", "Data Platform", "Analytics Engineer", "Data Infrastructure", "ETL Engineer"),
+    "data_platform": (
+        "Data Engineer",
+        "Data Platform",
+        "Analytics Engineer",
+        "Data Infrastructure",
+        "ETL Engineer",
+        "Data Engineering",
+        "Data Warehousing",
+    ),
 }
 STREAM_TERMS = {
     "new_grad": ("new grad", "entry level", "early career", "university graduate", "Engineer I", "associate"),
