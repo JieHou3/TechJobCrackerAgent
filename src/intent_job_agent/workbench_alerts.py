@@ -9,13 +9,14 @@ import re
 import sqlite3
 import subprocess
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import yaml
 
+from .discovery_lock import collection_lock
 from .workbench import connect, private, sync
 from .workbench_outbox import attempt, grouping
 from .workbench_review import statuses, validate_source
@@ -121,17 +122,39 @@ def incident(db, condition, at):
     return change
 
 
+def _watermark(state):
+    with closing(private(state, False)) as db:
+        return db.execute("SELECT coalesce(max(rowid),0) FROM outbox").fetchone()[0]
+
+
+@contextmanager
+def dispatcher(state, target):
+    """Only the explicit foreground sender can own a live channel."""
+    with collection_lock(state / "dispatch") as held:
+        if not held:
+            raise RuntimeError("Another dispatcher is active")
+        yield (*target, _watermark(state))
+
+
+def observe(source, state, now):
+    # The browser borrows the collector only while a sender is absent.
+    with collection_lock(state / "observer") as reader:
+        if reader:
+            with collection_lock(state / "dispatch") as free:
+                if free:
+                    return cycle(source, state, now)
+    return None
+
+
 def _queue(db, now, target, change):
     channel, recipient = target[:2] if target else ("silent", "local")
     at = now.astimezone(UTC).isoformat()
-    # A silent observation cannot be retroactively enabled by a future invocation.
-    db.execute(
-        """INSERT OR IGNORE INTO routes(batch,channel,recipient,due,body)
-        SELECT batch,CASE WHEN min(created)=? THEN ? ELSE 'silent' END,
-        CASE WHEN min(created)=? THEN ? ELSE 'local' END,max(due),NULL
-        FROM outbox WHERE status='proposed' GROUP BY batch""",
-        (now.isoformat(), channel, now.isoformat(), recipient),
-    )
+    if target:
+        db.execute(
+            """INSERT OR IGNORE INTO routes(batch,channel,recipient,due,body)
+                SELECT batch,?,?,max(due),NULL FROM outbox WHERE status='proposed' AND rowid>? GROUP BY batch""",
+            (channel, recipient, target[3]),
+        )
     if change:
         key = "health-" + str(db.execute("SELECT max(id) FROM incidents").fetchone()[0])
         db.execute("UPDATE routes SET expired=1 WHERE body IS NOT NULL")
@@ -141,7 +164,7 @@ def _queue(db, now, target, change):
         )
 
 
-def _payload(db, source, batch, body):
+def _payload(db, source, batch, body, floor):
     if body:
         return "Discovery: " + body
     actions = statuses(db)
@@ -151,8 +174,8 @@ def _payload(db, source, batch, body):
         src.execute("BEGIN")
         for r in db.execute(
             """SELECT q.*,c.run seen_run,c.scope FROM outbox q JOIN cards c USING(post,version)
-            WHERE q.status='proposed' AND batch=?""",
-            (batch,),
+            WHERE q.status='proposed' AND batch=? AND q.rowid>?""",
+            (batch, floor),
         ):
             current = actions[r["post"]]
             if current["action"] != "pending" or current["stamp"] != r["stamp"]:
@@ -171,6 +194,9 @@ def _payload(db, source, batch, body):
 
 
 def cycle(source, state, now, target=None):
+    if target and len(target) == 3:
+        with dispatcher(state, target) as live:
+            return cycle(source, state, now, live)
     policy = yaml.safe_load(POLICY.read_text(encoding="utf8"))
     report = sync(source, state, now=now)
     condition = health(report, now, policy)
@@ -186,7 +212,7 @@ def cycle(source, state, now, target=None):
         result = dict(health=condition, incident=change, sent=0, proposals=report["notifications"]["proposed"])
         if not target or grouping(0, False, now)[0].startswith("morning"):
             return result
-        channel, recipient, send = target
+        channel, recipient, send, floor = target
         last = db.execute(
             "SELECT max(reserved) FROM routes WHERE channel=? AND recipient=?", (channel, recipient)
         ).fetchone()[0]
@@ -198,7 +224,7 @@ def cycle(source, state, now, target=None):
             (channel, recipient, at),
         ).fetchall()
         for batch, body in rows:
-            message = _payload(db, source, batch, body)
+            message = _payload(db, source, batch, body, floor)
             if not message:
                 db.execute("UPDATE routes SET expired=1 WHERE batch=?", (batch,))
                 continue
@@ -223,10 +249,17 @@ def main():
         target = ("windows", "local", windows)
     if args.deliver == "telegram":
         target = telegram(args.confirm_chat)
+    with dispatcher(args.state, target) if target else nullcontext() as live:
+        run(args, live)
+
+
+def run(args, target):
     delay = yaml.safe_load(POLICY.read_text(encoding="utf8"))["poll_seconds"]
     while True:
         try:
-            print(json.dumps(cycle(args.source, args.state, datetime.now(UTC), target)), flush=True)
+            now = datetime.now(UTC)
+            result = cycle(args.source, args.state, now, target) if target else observe(args.source, args.state, now)
+            print(json.dumps(result if result is not None else {"status": "dispatcher_active"}), flush=True)
         except (OSError, sqlite3.Error, ValueError, yaml.YAMLError):
             print("Sync failed. Check local input and state.", flush=True)
             if not args.watch:

@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 import yaml
 
 from .workbench import private
-from .workbench_alerts import POLICY, cycle
+from .workbench_alerts import POLICY, observe
 from .workbench_report import report
 from .workbench_review import history, save, statuses
 
@@ -187,12 +187,12 @@ def main():
     stop = threading.Event()
     if args.source:
         delay = max(10, yaml.safe_load(POLICY.read_text(encoding="utf8"))["poll_seconds"])
-        cycle(args.source, args.state, datetime.now(UTC))
+        observe(args.source, args.state, datetime.now(UTC))
 
         def watch():
             while not stop.wait(delay):
                 try:
-                    cycle(args.source, args.state, datetime.now(UTC))
+                    observe(args.source, args.state, datetime.now(UTC))
                 except (ValueError, OSError, sqlite3.Error, yaml.YAMLError):
                     print("Local sync paused for this interval", flush=True)
 
