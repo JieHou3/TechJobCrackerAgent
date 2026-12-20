@@ -73,3 +73,66 @@ except RuntimeError:
     with alerts.dispatcher(pilot[1], fake([])):
         assert probe() == "busy"
     assert probe() == "free"
+
+
+def ready(pilot):
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        db.execute("create table discovery_ticks(slot,state,finished_at,missed_slots,report)")
+        db.execute("insert into discovery_ticks values(?,'success','done',0,null)", (T.isoformat(),))
+
+
+def test_late_same_run_gets_own_receipt(pilot):
+    from intent_job_agent.workbench_report import report
+
+    ready(pilot)
+    calls = []
+    with alerts.dispatcher(pilot[1], fake(calls)) as target:
+        alerts.cycle(*pilot, T, target)
+        change(pilot, "a", 2)
+        alerts.cycle(*pilot, T + timedelta(seconds=5), target)
+        change(pilot, "b", 2)
+        alerts.cycle(*pilot, T + timedelta(seconds=30), target)
+        assert report(pilot[1])["channel_samples"] == 1
+        for i in (70, 140):
+            alerts.cycle(*pilot, T + timedelta(seconds=i), target)
+    assert len(set(calls)) == len(calls) == 2
+    assert report(pilot[1])["channel_samples"] == 2
+    assert report(pilot[1])["accepted_messages"] == 2
+
+
+def test_interrupt_preserves_exact_members(pilot):
+    from intent_job_agent.workbench import private
+
+    ready(pilot)
+
+    def stop(_):
+        raise KeyboardInterrupt
+
+    with alerts.dispatcher(pilot[1], ("fake", "fixture", stop)) as target:
+        alerts.cycle(*pilot, T, target)
+        change(pilot, "a", 2)
+        change(pilot, "b", 2)
+        with pytest.raises(KeyboardInterrupt):
+            alerts.cycle(*pilot, T + timedelta(seconds=5), target)
+        alerts.cycle(*pilot, T + timedelta(seconds=80), target)
+    with closing(private(pilot[1])) as db:
+        assert [
+            tuple(r)
+            for r in db.execute("""select post,version,status from message_members
+                join attempts using(batch,channel,recipient) order by post""")
+        ] == [("a", "2", "unknown"), ("b", "2", "unknown")]
+
+
+def test_one_message_two_postings(pilot):
+    from intent_job_agent.workbench_report import report
+
+    ready(pilot)
+    calls = []
+    with alerts.dispatcher(pilot[1], fake(calls)) as target:
+        alerts.cycle(*pilot, T, target)
+        for key in ("a", "b"):
+            change(pilot, key, 2)
+        alerts.cycle(*pilot, T + timedelta(seconds=10), target)
+    assert len(calls) == 1 and "2 candidates" in calls[0]
+    metrics = report(pilot[1])
+    assert metrics["accepted_messages"] == 1 and metrics["channel_samples"] == 2

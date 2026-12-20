@@ -3,7 +3,7 @@
 import argparse
 import json
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -103,9 +103,10 @@ def replay(state, run):
         )
 
 
-def attempt(state, channel, recipient, batch, send):
+def attempt(state, channel, recipient, batch, send, *, connection=None):
     key = (channel, recipient, batch)
-    with closing(private(state, False)) as db, db:
+    context = nullcontext(connection) if connection is not None else closing(private(state, False))
+    with context as db, db:
         started = datetime.now(UTC).isoformat()
         claimed = db.execute("INSERT OR IGNORE INTO attempts VALUES(?,?,?,'unknown',?,NULL,NULL)", (*key, started))
         db.commit()

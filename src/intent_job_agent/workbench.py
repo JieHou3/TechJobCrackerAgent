@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS reviews(seq INTEGER PRIMARY KEY,post TEXT,version TEX
 CREATE TABLE IF NOT EXISTS review_metrics(seq INTEGER PRIMARY KEY,seconds INTEGER,audit TEXT);
 CREATE TABLE IF NOT EXISTS outbox(run INTEGER,post TEXT,kind TEXT,version TEXT,stamp TEXT,reason TEXT,
     status TEXT,batch TEXT,due TEXT,created TEXT,PRIMARY KEY(run,post,kind));
+CREATE TABLE IF NOT EXISTS message_members(channel TEXT,recipient TEXT,batch TEXT,run INTEGER,post TEXT,
+    kind TEXT,version TEXT,PRIMARY KEY(run,post,kind));
 CREATE TABLE IF NOT EXISTS attempts(channel TEXT,recipient TEXT,batch TEXT,status TEXT,started TEXT,finished TEXT,
     receipt TEXT,PRIMARY KEY(channel,recipient,batch));
 CREATE TABLE IF NOT EXISTS incidents(id INTEGER PRIMARY KEY,condition TEXT, at TEXT);

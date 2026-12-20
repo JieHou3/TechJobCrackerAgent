@@ -149,12 +149,6 @@ def observe(source, state, now):
 def _queue(db, now, target, change):
     channel, recipient = target[:2] if target else ("silent", "local")
     at = now.astimezone(UTC).isoformat()
-    if target:
-        db.execute(
-            """INSERT OR IGNORE INTO routes(batch,channel,recipient,due,body)
-                SELECT batch,?,?,max(due),NULL FROM outbox WHERE status='proposed' AND rowid>? GROUP BY batch""",
-            (channel, recipient, target[3]),
-        )
     if change:
         key = "health-" + str(db.execute("SELECT max(id) FROM incidents").fetchone()[0])
         db.execute("UPDATE routes SET expired=1 WHERE body IS NOT NULL")
@@ -166,14 +160,15 @@ def _queue(db, now, target, change):
 
 def _payload(db, source, batch, body, floor):
     if body:
-        return "Discovery: " + body
+        return "Discovery: " + body, []
     actions = statuses(db)
+    members = []
     ids = set()
     reviews = set()
     with closing(connect(source, True)) as src:
         src.execute("BEGIN")
         for r in db.execute(
-            """SELECT q.*,c.run seen_run,c.scope FROM outbox q JOIN cards c USING(post,version)
+            """SELECT q.rowid event_id,q.*,c.run seen_run,c.scope FROM outbox q JOIN cards c USING(post,version)
             WHERE q.status='proposed' AND batch=? AND q.rowid>?""",
             (batch, floor),
         ):
@@ -185,12 +180,13 @@ def _payload(db, source, batch, body, floor):
             except ValueError:
                 continue
             short = hashlib.sha256(r["post"].encode()).hexdigest()[:10]
+            members.append(r)
             ids.add(short)
             if r["reason"] == "review":
                 reviews.add(short)
     if ids:
-        return f"Job inbox: {len(ids)} candidates, {len(reviews)} need review. " + ", ".join(sorted(ids)[:3])
-    return None
+        return f"Job inbox: {len(ids)} candidates, {len(reviews)} need review. " + ", ".join(sorted(ids)[:3]), members
+    return None, []
 
 
 def cycle(source, state, now, target=None):
@@ -219,18 +215,30 @@ def cycle(source, state, now, target=None):
         if last and (now - datetime.fromisoformat(last)).total_seconds() < policy["minimum_interval_seconds"]:
             return result
         rows = db.execute(
-            """SELECT batch,body FROM routes WHERE channel=? AND recipient=? AND reserved IS NULL
-            AND expired=0 AND due<=? ORDER BY due""",
-            (channel, recipient, at),
+            """SELECT batch,body,due FROM routes WHERE channel=? AND recipient=? AND reserved IS NULL
+            AND body IS NOT NULL AND expired=0 AND due<=?
+            UNION ALL SELECT batch,NULL,max(due) FROM outbox
+            WHERE status='proposed' AND rowid>? GROUP BY batch HAVING max(due)<=?
+            ORDER BY 3,1""",
+            (channel, recipient, at, floor, at),
         ).fetchall()
-        for batch, body in rows:
-            message = _payload(db, source, batch, body, floor)
+        for batch, body, due in rows:
+            message, members = _payload(db, source, batch, body, floor)
             if not message:
-                db.execute("UPDATE routes SET expired=1 WHERE batch=?", (batch,))
                 continue
+            if members:
+                # The grouping key can receive more events after this message is sealed.
+                batch = "message-" + str(min(r["event_id"] for r in members))
+                db.execute(
+                    "INSERT INTO routes(batch,channel,recipient,due) VALUES(?,?,?,?)", (batch, channel, recipient, due)
+                )
+                db.executemany(
+                    "INSERT INTO message_members VALUES(?,?,?,?,?,?,?)",
+                    ((channel, recipient, batch, r["run"], r["post"], r["kind"], r["version"]) for r in members),
+                )
+                db.executemany("UPDATE outbox SET status='sealed' WHERE rowid=?", ((r["event_id"],) for r in members))
             db.execute("UPDATE routes SET reserved=? WHERE batch=?", (at, batch))
-            db.commit()
-            status = attempt(state, channel, recipient, batch, lambda text=message: send(text))
+            status = attempt(state, channel, recipient, batch, lambda text=message: send(text), connection=db)
             result.update(outcome=status, sent=int(status == "accepted"))
             break
         return result

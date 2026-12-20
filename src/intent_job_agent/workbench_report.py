@@ -82,9 +82,11 @@ def report(state):
             observed,
             created,
             finished,
-        ) in db.execute("""SELECT e.observed,q.created,CASE WHEN q.status='proposed' THEN a.finished END
-            FROM outbox q
-            JOIN events e USING(run,post,kind) LEFT JOIN attempts a ON a.batch=q.batch AND a.status='accepted'
+        ) in db.execute("""SELECT e.observed,q.created,a.finished FROM outbox q
+            JOIN events e USING(run,post,kind)
+            LEFT JOIN message_members m USING(run,post,kind,version)
+            LEFT JOIN attempts a ON (a.channel,a.recipient,a.batch)=(m.channel,m.recipient,m.batch)
+              AND a.status='accepted'
             WHERE e.kind IN ('new','reopened','changed')"""):
             if not observed:
                 continue
@@ -107,6 +109,9 @@ def report(state):
             observation_to_queue_p95_seconds=p95(latency),
             observation_to_channel_p95_seconds=p95(accepted),
             channel_samples=len(accepted),
+            accepted_messages=db.execute("""SELECT count(*) FROM attempts a WHERE status='accepted'
+              AND EXISTS(SELECT 1 FROM message_members m WHERE
+              (a.channel,a.recipient,a.batch)=(m.channel,m.recipient,m.batch))""").fetchone()[0],
             review_p95_seconds=p95(seconds),
             review_samples=len(seconds),
             audit=audits,
