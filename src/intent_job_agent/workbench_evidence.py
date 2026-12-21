@@ -101,7 +101,12 @@ def current_evidence(db, state):
         fingerprint = RULES + read_facts(state).fingerprint
     except (OSError, ValueError, yaml.YAMLError):
         return False
-    return db.execute("SELECT 1 FROM evidence WHERE fingerprint IS NOT ? LIMIT 1", (fingerprint,)).fetchone() is None
+    return (
+        db.execute(
+            "SELECT 1 FROM evidence JOIN cards USING(post,version) WHERE fingerprint IS NOT ? LIMIT 1", (fingerprint,)
+        ).fetchone()
+        is None
+    )
 
 
 def refresh(db, state):

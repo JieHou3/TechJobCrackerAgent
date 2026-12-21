@@ -13,3 +13,15 @@ def test_missing_tail():
     assert len(slots) == 25
     assert [state for _, state in slots] == ["missing"] * 16 + ["success"] * 6 + ["missing"] * 3
     assert timeline(now.replace(hour=1), DiscoverySchedule(), [])[-1][1] == "future"
+
+
+def test_compare_unrated():
+    from intent_job_agent.workbench_prep import compare
+
+    rows = [dict(post=str(i), title="ML", company="X", priority="review", audit=None) for i in range(21)]
+    rows[-1].update(priority="priority", audit="missed")
+    diff = compare(rows)
+    assert diff["baseline"]["unknown"] == 20
+    assert diff["candidate"]["positive"] == 1
+    assert diff["entered"] == ["X · ML · 20"]
+    assert diff["left"] == ["X · ML · 19"]

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS cards(post TEXT PRIMARY KEY,job TEXT,scope TEXT,versi
 CREATE INDEX IF NOT EXISTS events_by_post ON events(post,kind,run);
 CREATE TABLE IF NOT EXISTS reviews(seq INTEGER PRIMARY KEY,post TEXT,version TEXT,stamp TEXT,at TEXT,
   previous TEXT,action TEXT,priority TEXT,note TEXT,refs TEXT);
+CREATE TABLE IF NOT EXISTS packets(seq INTEGER PRIMARY KEY,body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS review_metrics(seq INTEGER PRIMARY KEY,seconds INTEGER,audit TEXT);
 CREATE TABLE IF NOT EXISTS outbox(run INTEGER,post TEXT,kind TEXT,version TEXT,stamp TEXT,reason TEXT,
     status TEXT,batch TEXT,due TEXT,created TEXT,PRIMARY KEY(run,post,kind));

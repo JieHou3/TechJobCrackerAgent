@@ -169,6 +169,11 @@ def test_full_paging_and_host(pilot):
             page.wait_for_selector("#save")
             page.select_option("#queue", "prepare")
             assert page.locator(".row").count() == 1
+            with page.expect_download() as downloaded:
+                page.get_by_text("导出申请准备清单", exact=False).click()
+            assert "Job description." in downloaded.value.path().read_text(encoding="utf-8")
+            page.click("#compare summary")
+            page.locator("#comparison").filter(has_text="未抽查").wait_for(timeout=5000)
             page.click("#metrics summary")
             page.locator("#stats").filter(has_text="P95").wait_for(timeout=5000)
             assert "synthetic correction" in page.locator("aside details").text_content()
@@ -462,12 +467,21 @@ def test_handoff_is_current_and_minimal(pilot):
     )
     save(state, request)
     assert handoff(state) == [dict(post=card["post"], version="1", priority="high", refs=["project-01"])]
+    from intent_job_agent.workbench_prep import packet
+
+    with closing(wb.private(state, False)) as db, db:
+        db.execute("INSERT INTO evidence(post,version,fingerprint) VALUES('archived','v','obsolete')")
+    archived = packet(state, card["post"], card["version"])
+    assert archived["description"] == "Job description."
+    assert archived["refs"] == ["project-01"]
+    assert "private note" not in str(archived)
     stats = report(state)
     assert stats["review_p95_seconds"] == 15 and stats["audit"] == {"missed": 1}
     assert not stats["shadow_ready"]
     with closing(sqlite3.connect(source)) as db, db:
         observe(db, card["post"], 2, state="missing")
     assert not handoff(state)
+    assert packet(state, card["post"], card["version"]) is None
 
 
 def test_complete_days_not_one_pulse(pilot):

@@ -186,6 +186,21 @@ def server(state, port=0, *, review=False, source=None, status=None):
                     return self.reply(dict(sync=status, plan=monitor(source)))
                 except (OSError, ValueError, sqlite3.Error):
                     return self.reply(dict(sync=status, plan=None))
+            if path in ("/packet", "/replay"):
+                from .workbench_prep import packet, replay
+
+                if not token:
+                    return self.reply(None, code=403)
+                try:
+                    if path == "/replay":
+                        return self.reply(replay(state))
+                    args = parse_qs(query)
+                    item = packet(state, args["post"][0], args["version"][0])
+                    if item:
+                        item["url"] = public_link(item["url"])
+                    return self.reply(item)
+                except (KeyError, ValueError, sqlite3.Error, OSError):
+                    return self.reply(None, code=409)
             if path == "/metrics":
                 return self.reply(report(state))
             if path == "/health":

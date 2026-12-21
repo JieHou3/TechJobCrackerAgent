@@ -109,5 +109,9 @@ def save(state, payload):
                 ),
             )
             db.execute("INSERT INTO review_metrics VALUES(?,?,?)", (cursor.lastrowid, request.seconds, request.audit))
+            if request.action == "prepare":
+                from .workbench_prep import archive
+
+                archive(db, request, cursor.lastrowid)
             db.commit()
             return dict(seq=cursor.lastrowid, action=request.action)

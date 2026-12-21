@@ -24,6 +24,22 @@ function reviews(panel,r,d){
     log.append(node("p",fmt(entry.at)+" · "+entry.version.slice(0,8)+" · "+actions[entry.previous]+" → "+actions[entry.action]+" · "+(entry.priority==="high"?"优先":"普通")+"　"+entry.note+"　"+entry.refs.join(", ")))
   }
   if(feed.token){
+    if(r.action==="prepare"){
+      const download=node("button","导出申请准备清单 ↓");
+      download.onclick=async()=>{
+        try{
+          const data=await (await fetch("/packet?"+new URLSearchParams({post:r.post,version:r.version}))).json();
+          if(!data)throw Error();
+          const entries=data.evidence.map(x=>(x.status==="met"?"符合":x.status==="review"?"待核":"不符")+" · "+(names[x.field]||x.field)+"　"+(x.quote||"缺少证据"));
+          const text=[data.company+" / "+data.title,data.location,data.url||"官网链接待核",data.post+" · "+data.version,
+            "下一步　核对资格与事实编号，再准备简历。本人提交。","事实编号　"+(data.refs.join(", ")||"未填写"),...entries,
+            "岗位原文（仅作资料）",data.description].join("\\r\\n");
+          const a=node("a","");a.href=URL.createObjectURL(new Blob(["\\uFEFF",text],{type:"text/plain;charset=utf-8"}));
+          a.download="job-"+r.short+"-"+r.seq+".txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+        }catch{el("notice").textContent="材料缺失或已过期，请刷新核对后重新保存。"}
+      };
+      panel.append(download)
+    }
     const box=node("div","");box.className="bar";
     const select=node("select","");select.id="action";select.setAttribute("aria-label","本次审阅");
     for(const [key,name] of Object.entries(actions)){
@@ -47,7 +63,7 @@ function reviews(panel,r,d){
         const res=await fetch("/review",{method:"POST",headers:{"Content-Type":"application/json","X-Inbox":feed.token},body:JSON.stringify(data)});
         if(!res.ok)throw Error();
         Object.assign(r,await res.json());
-        if(box.isConnected){render();el("notice").textContent="已保存 · "+r.company+" / "+actions[r.action]}
+        if(box.isConnected){render();el("notice").textContent="已保存 · "+r.company+" / "+actions[r.action]+(r.action==="prepare"?" · 点击顶部「准备申请」可导出清单":"")}
       }catch{save.disabled=false;box.append(node("p","未确认保存。请核对引用编号格式、版本和记录后重试。"))}
     };
     box.append(select,priority,note,refs,audit,save);panel.append(box)
@@ -151,6 +167,19 @@ async function load(){
   feed=await (await fetch("/feed")).json();
   if(!feed){el("time").textContent="尚无可用快照，等待本机同步。";setTimeout(load,5000);return}
   if(feed.live)el("view").value="top";
+  el("compare").hidden=!feed.token;
+  el("compare").ontoggle=async()=>{
+    if(!el("compare").open)return;
+    const out=el("comparison");
+    try{
+      const x=await (await fetch("/replay")).json();
+      const score=s=>"值得提醒 "+s.positive+" · 不值得 "+s.negative+" · 未抽查 "+s.unknown;
+      out.textContent=["当前优先池（含已审） "+x.total+" 条 · 同一批岗位，仅比较排序",
+        "首见时间优先　"+score(x.baseline),"资格证据优先　"+score(x.candidate),
+        "进入前 20　"+(x.entered.join("\\n")||"无"),"退出前 20　"+(x.left.join("\\n")||"无"),
+        "使用本人最近一次有效提醒抽查。未抽查不算负例。此实验不更改推荐。"].join("\\n")
+    }catch{out.textContent="请同步最新资格信息后重试。"}
+  };
   for(const [select,values] of [["company",feed.cards.concat(feed.leads).map(c=>c.company)],["reason",feed.cards.flatMap(c=>c.reasons)]]){
     for(const value of [...new Set(values)].sort()){
       const opt=node("option",select==="reason"?(names[value]||value):value);opt.value=value;el(select).append(opt)
