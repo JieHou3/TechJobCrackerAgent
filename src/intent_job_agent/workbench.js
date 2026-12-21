@@ -159,7 +159,9 @@ el("metrics").ontoggle=async()=>{
   const m=await (await fetch("/metrics")).json();
   const seconds=n=>n==null?"暂无样本":n.toFixed(1)+" 秒";
   el("stats").textContent=[
-    "完整观察日 "+m.complete_days.length+" 天 · "+(m.shadow_ready?"已有连续三天记录":"连续三天观察尚未完成"),
+    m.shadow_ready?"最近三个完整观察日达标":"最近三个完整观察日尚未达标",
+    ...m.required_days.map(day=>day+" · "+(m.online_days.includes(day)?"在线连续":"在线记录不足")+" · 正常采集状态 "+(m.daily[day]?.healthy_slots||0)+"/24 个半小时"),
+    "通道已接受 "+m.accepted_messages+" 条消息 · 等待采集只计在线",
     "来源观察至入队 P95　"+seconds(m.observation_to_queue_p95_seconds),
     "来源观察至通道接受 P95　"+seconds(m.observation_to_channel_p95_seconds),
     "本人保存审阅 "+m.review_samples+" 次 · 前台耗时 P95　"+seconds(m.review_p95_seconds),

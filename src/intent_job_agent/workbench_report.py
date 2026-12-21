@@ -50,23 +50,37 @@ def _time(value):
     return datetime.fromisoformat(value).astimezone(PACIFIC)
 
 
-def report(state):
+def report(state, *, now=None):
+    local = (now or datetime.now(PACIFIC)).astimezone(PACIFIC)
+    through = local.date() - timedelta(days=int(local.hour < 20))
+    required = [through - timedelta(days=i) for i in range(3)]
     with closing(private(state)) as db:
         db.execute("BEGIN")
         days = defaultdict(list)
+        ok = defaultdict(set)
+        unhealthy = Counter()
+        online = []
         for at, condition in db.execute("SELECT at,condition FROM pulses ORDER BY at"):
             pt = _time(at)
-            if 8 <= pt.hour < 20 and condition not in ("gap", "degraded", "outside"):
+            if 8 <= pt.hour < 20 and pt <= local:
                 days[pt.date()].append(pt)
+                if condition == "ok":
+                    ok[pt.date()].add((pt.hour, pt.minute // 30))
+                elif condition != "waiting":
+                    unhealthy[pt.date()] += 1
         complete = []
         daily = {}
         for day, marks in days.items():
             start = marks[0].replace(hour=8, minute=0, second=0, microsecond=0)
             edges = [start, *marks, start.replace(hour=20)]
             gap = max((b - a).total_seconds() for a, b in zip(edges, edges[1:], strict=False))
-            daily[str(day)] = dict(samples=len(marks), max_gap_seconds=gap)
-            if gap <= 60 and edges[-1] <= datetime.now(PACIFIC):
-                complete.append(day)
+            daily[str(day)] = dict(
+                samples=len(marks), max_gap_seconds=gap, healthy_slots=len(ok[day]), unhealthy=unhealthy[day]
+            )
+            if gap <= 60 and day <= through:
+                online.append(str(day))
+                if len(ok[day]) == 24 and not unhealthy[day]:
+                    complete.append(day)
         audits = Counter()
         seconds = [r[0] for r in db.execute("SELECT seconds FROM review_metrics WHERE seconds IS NOT NULL")]
         for _, audit in db.execute("""SELECT seconds,audit FROM review_metrics m
@@ -104,9 +118,9 @@ def report(state):
             events_by_day=checks,
             queue_samples=len(latency),
             complete_days=[str(d) for d in complete],
-            shadow_ready=any(
-                day + timedelta(days=1) in complete and day + timedelta(days=2) in complete for day in complete
-            ),
+            online_days=online,
+            required_days=[str(day) for day in required],
+            shadow_ready=all(day in complete for day in required),
             observed_by_hour_pt=hours,
             observation_to_queue_p95_seconds=p95(latency),
             observation_to_channel_p95_seconds=p95(accepted),

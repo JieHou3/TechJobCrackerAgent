@@ -497,10 +497,22 @@ def test_complete_days_not_one_pulse(pilot):
                 "insert into pulses values(?,'ok',0,0)",
                 (((start + timedelta(days=i, minutes=m)).isoformat(),) for m in range(720)),
             )
-    assert report(pilot[1])["shadow_ready"]
+    end = start + timedelta(days=2, hours=12)
+    assert report(pilot[1], now=end)["shadow_ready"]
+    assert not report(pilot[1], now=end + timedelta(days=1))["shadow_ready"]
+    with closing(wb.private(pilot[1], False)) as db, db:
+        db.execute("update pulses set condition='waiting'")
+    waiting = report(pilot[1], now=end)
+    assert not waiting["shadow_ready"] and len(waiting["online_days"]) == 3
+    with closing(wb.private(pilot[1], False)) as db, db:
+        db.execute("update pulses set condition='ok'")
+        db.execute("update pulses set condition='degraded' where at=?", (start.isoformat(),))
+    assert not report(pilot[1], now=end)["shadow_ready"]
+    with closing(wb.private(pilot[1], False)) as db, db:
+        db.execute("update pulses set condition='ok'")
     with closing(wb.private(pilot[1], False)) as db, db:
         db.execute("delete from pulses where at like '2024-12-13T19:%'")
-    assert not report(pilot[1])["shadow_ready"]
+    assert not report(pilot[1], now=end)["shadow_ready"]
 
 
 @pytest.mark.parametrize("location", ["London", "Remote", "Toronto", "Belgrade", "Seoul, South Korea"])
