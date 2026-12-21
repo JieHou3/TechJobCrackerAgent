@@ -918,3 +918,6 @@ exception 默认为空。新增一个 exception 必须**同时满足**以下条�
 - 项目和包的名称。
 
 独立仓库的[求职工作台](specs/phase2-workbench.md)只读接入发现库，另存私有状态，执行边界见[模块决定](specs/phase2-workbench.decisions.md)。
+
+## 岗位材料
+本机经历匹配与逐岗草稿见[材料规格](specs/resume.md)。
