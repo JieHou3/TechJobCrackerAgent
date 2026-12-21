@@ -233,6 +233,10 @@ def cycle(source, state, now, target=None):
             if not message:
                 continue
             if members:
+                from .workbench_evidence import current_evidence
+
+                if not current_evidence(db, state):
+                    return result
                 # The grouping key can receive more events after this message is sealed.
                 batch = "message-" + str(min(r["event_id"] for r in members))
                 db.execute(

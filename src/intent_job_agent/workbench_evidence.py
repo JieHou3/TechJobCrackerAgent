@@ -88,11 +88,24 @@ def screen(job, facts):
     return priority, families, evidence
 
 
-def refresh(db, state):
+def read_facts(state):
     file = state / "eligibility.yaml"
     if file.is_symlink():
         raise ValueError("Invalid evidence configuration")
     facts = EligibilityFacts.model_validate(yaml.safe_load(file.read_text(encoding="utf-8")) if file.exists() else {})
+    return facts
+
+
+def current_evidence(db, state):
+    try:
+        fingerprint = RULES + read_facts(state).fingerprint
+    except (OSError, ValueError, yaml.YAMLError):
+        return False
+    return db.execute("SELECT 1 FROM evidence WHERE fingerprint IS NOT ? LIMIT 1", (fingerprint,)).fetchone() is None
+
+
+def refresh(db, state):
+    facts = read_facts(state)
     db.execute("""CREATE TABLE IF NOT EXISTS evidence(post TEXT PRIMARY KEY,version TEXT,
         fingerprint TEXT,priority TEXT,families TEXT,reasons TEXT,items TEXT)""")
     fingerprint = RULES + facts.fingerprint

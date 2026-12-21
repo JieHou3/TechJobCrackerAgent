@@ -70,6 +70,8 @@ def validate_source(src, post, version, scope, run):
 def save(state, payload):
     import re
 
+    from .workbench_evidence import current_evidence
+
     request = Review.model_validate(payload)
     if not all(re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", ref) for ref in request.refs):
         raise ValueError("Only reference identifiers allowed")
@@ -89,6 +91,8 @@ def save(state, payload):
         with closing(connect(source, True)) as src:
             src.execute("BEGIN")
             validate_source(src, request.post, request.version, row["scope"], row["run"])
+            if not current_evidence(db, state):
+                raise ValueError("Eligibility changed, refresh required")
             cursor = db.execute(
                 """INSERT INTO reviews(post,version,stamp,at,previous,action,priority,note,refs)
                 VALUES(?,?,?,?,?,?,?,?,?)""",

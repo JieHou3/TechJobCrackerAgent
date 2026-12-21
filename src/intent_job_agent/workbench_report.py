@@ -15,6 +15,8 @@ from .workbench_review import statuses, validate_source
 
 
 def handoff(state):
+    from .workbench_evidence import current_evidence
+
     with closing(private(state)) as db:
         db.execute("BEGIN")
         origin = Path(db.execute("SELECT value FROM meta WHERE key='origin'").fetchone()[0])
@@ -37,7 +39,7 @@ def handoff(state):
                 except ValueError:
                     continue
                 results.append(dict(post=post, version=row["version"], priority=row["priority"], refs=refs))
-        return results
+        return results if current_evidence(db, state) else []
 
 
 def p95(values):

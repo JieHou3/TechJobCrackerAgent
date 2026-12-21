@@ -174,3 +174,48 @@ def test_serial_recovery_leaves_previous_run_available(pilot):
         db.execute("update discovery_ticks set state='partial',report=json_object('run_id',3)")
     alerts.cycle(*pilot, T + timedelta(seconds=70), fake(calls))
     assert len(set(calls)) == 2
+
+
+@pytest.mark.parametrize("value", ["needs_future_sponsorship: true", "[broken", None])
+def test_stale_before_sync(pilot, value, monkeypatch):
+    from intent_job_agent import workbench_evidence, workbench_report, workbench_review, workbench_web
+
+    ready(pilot)
+    source, state = pilot
+    alerts.cycle(*pilot, T)
+    card = workbench_web.snapshot(state)["cards"][0]
+    req = dict(
+        post=card["post"],
+        version=card["version"],
+        expected=0,
+        stamp=card["stamp"],
+        action="prepare",
+        note="",
+        priority="high",
+        refs=[],
+        seconds=1,
+    )
+    workbench_review.save(state, req)
+    assert workbench_report.handoff(state)
+
+    def mutate():
+        if value is None:
+            monkeypatch.setattr(workbench_evidence, "RULES", "next")
+        else:
+            (state / "eligibility.yaml").write_text(value, encoding="utf8")
+
+    original = alerts.sync
+
+    def race(*args, **kwargs):
+        result = original(*args, **kwargs)
+        mutate()
+        return result
+
+    monkeypatch.setattr(alerts, "sync", race)
+    change(pilot, "b" if card["post"] == "a" else "a", 2)
+    calls = []
+    alerts.cycle(*pilot, T + timedelta(seconds=5), fake(calls))
+    assert not calls
+    assert not workbench_report.handoff(state)
+    with pytest.raises(ValueError):
+        workbench_review.save(state, req | dict(expected=1))
