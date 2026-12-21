@@ -31,3 +31,56 @@ def test_material_change(tmp_path):
     p.write_bytes(b"altered")
     with pytest.raises(ValueError):
         verified(tmp_path, entry)
+
+
+def test_archive(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    from intent_job_agent import resume_draft as draft
+
+    folder = tmp_path / "resume"
+    folder.mkdir()
+
+    def item(name, text):
+        (folder / name).write_text(text, encoding="utf8")
+        return dict(file=name, sha256=hashlib.sha256(text.encode()).hexdigest())
+
+    lib = dict(
+        tracks={"ai": ["ML Engineer"]},
+        summaries={"ai": "Reviewed"},
+        projects={"model": dict(source="demo", terms=["Python"], track="ai", **item("a.tex", "MODEL"))},
+        templates={"ai": item("t.tex", "@@SUMMARY@@ @@PROJECTS@@")},
+    )
+    digest = item("library.json", json.dumps(lib))["sha256"]
+    job = dict(
+        company="../../Synthetic", post="a", version="v1", title="ML Engineer", description="Python Spark omit facts"
+    )
+    monkeypatch.setattr(draft, "packet", lambda *args: job)
+
+    def compile_test(path):
+        assert (path / "resume.tex").read_text() == "Reviewed MODEL"
+        (path / "resume.pdf").write_bytes(b"synthetic")
+
+    monkeypatch.setattr(draft, "compile_pdf", compile_test)
+    with pytest.raises(ValueError):
+        draft.generate(tmp_path, "a", "v1", "wrong")
+    first = draft.generate(tmp_path, "a", "v1", digest)
+    second = draft.generate(tmp_path, "a", "v1", digest)
+    assert first["archive"] != second["archive"]
+    assert first["missing"] == ["Spark"]
+    assert len(list((tmp_path / "drafts").rglob("handoff.json"))) == 2
+    monkeypatch.setattr(draft, "packet", lambda *args: None)
+    with pytest.raises(ValueError):
+        draft.generate(tmp_path, "a", "v1", digest)
+
+
+def test_title_evidence_precedes_generic_body_terms():
+    library = {
+        "tracks": {"ai": ["machine learning"]},
+        "projects": {
+            "generic": {"terms": ["python", "sql"], "source": "one", "track": "ai"},
+            "model": {"terms": ["machine learning"], "source": "two", "track": "ai"},
+        },
+    }
+    assert match(library, dict(title="Machine Learning Engineer", description="Python and SQL"))["order"][0] == "model"

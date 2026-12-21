@@ -53,7 +53,14 @@ def match(library, job):
         for t in library.get("watch", ["Spark", "Java", "Hadoop", "Flink", "C++", "Kafka"])
         if found(t) and t.casefold() not in terms
     ]
-    order = sorted(matches, key=lambda k: (-len(matches[k]), projects[k].get("track") != track))
+
+    def relevance(key):
+        hits = matches[key]
+        direct = sum(found(t, title) for t in hits)
+        specific = sum(t.casefold() not in {"python", "api", "sql"} for t in hits)
+        return (-direct, -specific, -len(hits), projects[key].get("track") != track)
+
+    order = sorted(matches, key=relevance)
     return dict(
         track=track,
         order=order,

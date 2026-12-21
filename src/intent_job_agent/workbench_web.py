@@ -160,7 +160,7 @@ def monitor(source):
     return dict(slots=timeline(datetime.now(UTC), policy, ticks), latest=ticks[0][0] if ticks else None, runs=runs)
 
 
-def server(state, port=0, *, review=False, source=None, status=None):
+def server(state, port=0, *, review=False, source=None, status=None, resume_digest=None):
     token = secrets.token_urlsafe(32) if review else None
 
     class Handler(BaseHTTPRequestHandler):
@@ -192,7 +192,8 @@ def server(state, port=0, *, review=False, source=None, status=None):
             if (
                 not token
                 or not self.allowed()
-                or self.path != "/review"
+                or self.path not in ("/review", "/draft")
+                or (self.path == "/draft" and not resume_digest)
                 or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
                 or self.headers.get("X-Inbox") != token
                 or self.headers.get("Content-Type") != "application/json"
@@ -202,7 +203,24 @@ def server(state, port=0, *, review=False, source=None, status=None):
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 16384:
                     raise ValueError
-                result = save(state, json.loads(self.rfile.read(size)))
+                payload = json.loads(self.rfile.read(size))
+                if self.path == "/draft":
+                    import subprocess
+
+                    from .resume_draft import generate
+
+                    if (
+                        not isinstance(payload, dict)
+                        or set(payload) != {"post", "version"}
+                        or not all(isinstance(v, str) for v in payload.values())
+                    ):
+                        raise ValueError
+                    try:
+                        result = generate(state, payload["post"], payload["version"], resume_digest)
+                    except (KeyError, TypeError, subprocess.TimeoutExpired):
+                        return self.reply(None, code=409)
+                else:
+                    result = save(state, payload)
             except (ValueError, sqlite3.Error, OSError):
                 return self.reply(None, code=409)
             return self.reply(result)
@@ -250,7 +268,9 @@ def server(state, port=0, *, review=False, source=None, status=None):
                     )
             if path == "/feed":
                 try:
-                    return self.reply(snapshot(state) | dict(token=token, live=bool(source)))
+                    return self.reply(
+                        snapshot(state) | dict(token=token, live=bool(source), drafts=bool(resume_digest and token))
+                    )
                 except (OSError, sqlite3.Error, TypeError, ValueError):
                     return self.reply(None, code=503)
             if path == "/detail":
@@ -267,6 +287,7 @@ def main():
     parser.add_argument("--review", action="store_true")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--open", action="store_true")
+    parser.add_argument("--resume-library-sha256")
     args = parser.parse_args()
     stop = threading.Event()
     if args.source:
@@ -283,7 +304,13 @@ def main():
                 stop.wait(delay)
 
         threading.Thread(target=watch, daemon=True).start()
-    with server(args.state, review=args.review, source=args.source, status=status if args.source else None) as http:
+    with server(
+        args.state,
+        resume_digest=args.resume_library_sha256,
+        review=args.review,
+        source=args.source,
+        status=status if args.source else None,
+    ) as http:
         print(f"http://127.0.0.1:{http.server_port}/", flush=True)
         if args.open:
             webbrowser.open(f"http://127.0.0.1:{http.server_port}/")

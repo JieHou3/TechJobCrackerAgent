@@ -38,7 +38,28 @@ function reviews(panel,r,d){
           a.download="job-"+r.short+"-"+r.seq+".txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
         }catch{el("notice").textContent="材料缺失或已过期，请刷新核对后重新保存。"}
       };
-      panel.append(download)
+      panel.append(download);
+      if(feed.drafts){
+        const make=node("button","生成定制简历 · 本机 PDF");
+        const result=node("div","");
+        make.onclick=async()=>{
+          make.disabled=true;result.textContent="正在核对经历与岗位版本…";
+          try{
+            const res=await fetch("/draft",{method:"POST",headers:{"Content-Type":"application/json","X-Inbox":feed.token},
+              body:JSON.stringify({post:r.post,version:r.version})});
+            if(!res.ok)throw Error();
+            const d=await res.json();
+            const pdf=node("a","下载待审 PDF ↓");
+            pdf.href="data:application/pdf;base64,"+d.pdf;pdf.download="Resume-"+r.short+".pdf";
+            result.replaceChildren(pdf,node("p","方向 · "+({ai:"AI / MLE",data:"数据工程",science:"工业数据科学"}[d.track]||d.track)),
+              node("p","项目词命中 · "+([...new Set(Object.values(d.matches).flat())].join(", ")||"仅方向匹配")),
+              node("p","待核词（未作为新经历添加） · "+(d.missing.join(", ")||"无词表缺口")),
+              node("small","需本人复核 · "+d.archive));
+          }catch{result.textContent="未生成。请核对岗位版本、底稿、匹配证据及单页编译。"}
+          finally{make.disabled=false}
+        };
+        panel.append(make,result)
+      }
     }
     const box=node("div","");box.className="bar";
     const select=node("select","");select.id="action";select.setAttribute("aria-label","本次审阅");
