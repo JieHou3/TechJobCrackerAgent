@@ -85,18 +85,29 @@ def snapshot(state):
         return dict(cards=cards, leads=leads, health=health)
 
 
-def detail(state, post, version):
+def detail(state, post, version, source=None):
     with closing(private(state)) as db:
         db.execute("BEGIN")
-        entry = db.execute("SELECT data FROM cards WHERE post=? AND version=?", (post, version)).fetchone()
+        entry = db.execute("SELECT data,scope FROM cards WHERE post=? AND version=?", (post, version)).fetchone()
         if not entry:
             return None
+        proof = None
+        if source:
+            from .discovery_latency import publication
+
+            try:
+                with closing(connect(source, True)) as src:
+                    src.execute("BEGIN")
+                    proof = publication(src, entry["scope"], post, datetime.now(UTC))
+            except (sqlite3.Error, OSError, ValueError):
+                pass
         paths = [
             dict(scope=s, url=public_link(u))
             for s, u in db.execute("SELECT scope,url FROM paths WHERE post=?", (post,))
         ]
         items = db.execute("SELECT items FROM evidence WHERE post=? AND version=?", (post, version)).fetchone()
         return dict(
+            publication=proof,
             history=history(db, post),
             evidence=json.loads(items[0]),
             description=json.loads(entry[0])["description"],
@@ -222,7 +233,7 @@ def server(state, port=0, *, review=False, source=None, status=None):
                     return self.reply(None, code=503)
             if path == "/detail":
                 q = parse_qs(query)
-                return self.reply(detail(state, q.get("post", [""])[0], q.get("version", [""])[0]))
+                return self.reply(detail(state, q.get("post", [""])[0], q.get("version", [""])[0], source))
             return self.reply(None, code=404)
 
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)

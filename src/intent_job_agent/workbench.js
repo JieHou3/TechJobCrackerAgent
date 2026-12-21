@@ -84,6 +84,10 @@ async function show(r,btn,clicked){
     const d=await (await fetch("/detail?"+new URLSearchParams({post:r.post,version:r.version}))).json();
     if(ticket!==focus)return;
     if(!d)throw Error();
+    const proof=d.publication;
+    panel.append(node("p","原始发布时间　"+fmt(proof?.original)+(proof?.recent?" · 近 5 小时发布":"")));
+    if(proof?.last)panel.append(node("small","来源最近发布　"+fmt(proof.last)+"（可能重发）"));
+    if(proof?.previous)panel.append(node("p","上次完整检查　"+fmt(proof.previous)+" · 当时未见该岗位"));
     const paths=node("div","");
     for(const p of d.paths)if(p.url){
       const a=node("a","打开官网 ↗　"+p.scope.slice(0,8));a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";paths.append(a)

@@ -62,3 +62,22 @@ def test_latency_uses_original_observation_and_separates_ineligible_times(feed):
         "missing": 1,
         "after_first_seen": 1,
     }
+
+
+def test_publication_is_not_republication(feed):
+    from intent_job_agent.discovery_latency import publication
+
+    ingest(feed, [job(1, {})], feed.now)
+    now = feed.now + timedelta(minutes=10)
+    ingest(feed, [job(1, {}), job(2, {"published_at": "2026-01-05T12:00:00Z"})], now)
+    db = feed.store.db
+    scope, post = db.execute("select scope,post_id from discovery_events where kind='new'").fetchone()
+    proof = publication(db, scope, post, now)
+    assert proof["last"] and proof["previous"]
+    assert not proof["original"] and not proof["recent"]
+    db.execute(
+        "update discovery_events set data=json_set(data,'$.original_published_at',?) where kind='new'",
+        ("2026-01-05T12:01:00Z",),
+    )
+    assert publication(db, scope, post, now)["recent"]
+    assert not publication(db, scope, post, now + timedelta(hours=5))["recent"]

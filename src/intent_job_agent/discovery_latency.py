@@ -64,3 +64,44 @@ def summarize_timings(records: dict[str, dict[str, list]], scopes: set[str]) -> 
         "basis": "source_reported_publication_to_first_seen",
         "independently_observed_availability": False,
     }
+
+
+def publication(db, scope, post, now):
+    from .workbench_evidence import recent
+
+    row = db.execute(
+        """SELECT run_id,kind,data FROM discovery_events
+        WHERE scope=? AND post_id=? AND kind IN ('new','baseline') ORDER BY run_id LIMIT 1""",
+        (scope, post),
+    ).fetchone()
+    if not row:
+        return None
+    run, kind, data = row
+    event = json.loads(data)
+
+    def valid(field):
+        stamp = event.get(field)
+        if not isinstance(stamp, str) or not event.get("first_seen_at"):
+            return None
+        duration = _timing(dict(first_seen_at=event["first_seen_at"], original_published_at=stamp))
+        return stamp if isinstance(duration, float) else None
+
+    original = valid("original_published_at")
+    previous = None
+    if kind == "new":
+        prior = db.execute(
+            """SELECT json_extract(report,'$.last_complete_at') FROM discovery_source_runs
+            WHERE scope=? AND status='complete' AND run_id<? ORDER BY run_id DESC LIMIT 1""",
+            (scope, run),
+        ).fetchone()
+        if (
+            prior
+            and prior[0]
+            and isinstance(
+                _timing(dict(first_seen_at=event.get("first_seen_at"), original_published_at=prior[0])), float
+            )
+        ):
+            previous = prior[0]
+    return dict(
+        original=original, last=valid("source_last_published_at"), previous=previous, recent=recent(original, now)
+    )
