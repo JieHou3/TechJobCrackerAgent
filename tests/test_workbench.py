@@ -171,9 +171,12 @@ def test_full_paging_and_host(pilot):
             assert page.locator(".row").count() == 1
             with page.expect_download() as downloaded:
                 page.get_by_text("导出申请准备清单", exact=False).click()
-            assert "Job description." in downloaded.value.path().read_text(encoding="utf-8")
+            raw = downloaded.value.path().read_bytes()
+            assert raw.startswith(b"\xef\xbb\xbf")
+            assert "Job description." in raw.decode("utf-8-sig").splitlines()
             page.click("#compare summary")
             page.locator("#comparison").filter(has_text="未抽查").wait_for(timeout=5000)
+            assert len(page.locator("#comparison").inner_text().splitlines()) >= 6
             page.click("#metrics summary")
             page.locator("#stats").filter(has_text="P95").wait_for(timeout=5000)
             assert "synthetic correction" in page.locator("aside details").text_content()

@@ -33,8 +33,8 @@ function reviews(panel,r,d){
           const entries=data.evidence.map(x=>(x.status==="met"?"符合":x.status==="review"?"待核":"不符")+" · "+(names[x.field]||x.field)+"　"+(x.quote||"缺少证据"));
           const text=[data.company+" / "+data.title,data.location,data.url||"官网链接待核",data.post+" · "+data.version,
             "下一步　核对资格与事实编号，再准备简历。本人提交。","事实编号　"+(data.refs.join(", ")||"未填写"),...entries,
-            "岗位原文（仅作资料）",data.description].join("\\r\\n");
-          const a=node("a","");a.href=URL.createObjectURL(new Blob(["\\uFEFF",text],{type:"text/plain;charset=utf-8"}));
+            "岗位原文（仅作资料）",data.description].join("\r\n");
+          const a=node("a","");a.href=URL.createObjectURL(new Blob(["\uFEFF",text],{type:"text/plain;charset=utf-8"}));
           a.download="job-"+r.short+"-"+r.seq+".txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
         }catch{el("notice").textContent="材料缺失或已过期，请刷新核对后重新保存。"}
       };
@@ -196,8 +196,8 @@ async function load(){
       const score=s=>"值得提醒 "+s.positive+" · 不值得 "+s.negative+" · 未抽查 "+s.unknown;
       out.textContent=["当前优先池（含已审） "+x.total+" 条 · 同一批岗位，仅比较排序",
         "首见时间优先　"+score(x.baseline),"资格证据优先　"+score(x.candidate),
-        "进入前 20　"+(x.entered.join("\\n")||"无"),"退出前 20　"+(x.left.join("\\n")||"无"),
-        "使用本人最近一次有效提醒抽查。未抽查不算负例。此实验不更改推荐。"].join("\\n")
+        "进入前 20　"+(x.entered.join("\n")||"无"),"退出前 20　"+(x.left.join("\n")||"无"),
+        "使用本人最近一次有效提醒抽查。未抽查不算负例。此实验不更改推荐。"].join("\n")
     }catch{out.textContent="请同步最新资格信息后重试。"}
   };
   for(const [select,values] of [["company",feed.cards.concat(feed.leads).map(c=>c.company)],["reason",feed.cards.flatMap(c=>c.reasons)]]){
