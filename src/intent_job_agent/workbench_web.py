@@ -41,6 +41,26 @@ def public_link(url):
         return None
 
 
+def lead_link(row, hosts):
+    from .discovery_eligibility import MID_SENIOR, _location
+    from .discovery_roles import roles
+    from .workbench_evidence import REGION, SENIOR, STATE
+
+    url = public_link(row.get("url"))
+    title = row["title"]
+    if not url or urlsplit(url).hostname != hosts.get(row["company"]):
+        return None
+    if MID_SENIOR.search(title) or SENIOR.search(title) or not roles(title):
+        return None
+    for location in row["locations"]:
+        evidence = []
+        _location(evidence, location, True)
+        status = evidence[0]["status"]
+        if status == "met" or (status == "review" and (REGION.search(location) or STATE.search(location))):
+            return url
+    return None
+
+
 def snapshot(state):
     with closing(private(state)) as db:
         db.execute("BEGIN")
@@ -70,6 +90,7 @@ def snapshot(state):
             card.update(scores[r["post"]])
             card.update(actions[r["post"]])
             cards.append(card)
+        hosts = yaml.safe_load(POLICY.read_text(encoding="utf8")).get("topic_hosts", {})
         leads = []
         for source, data in db.execute("SELECT source,data FROM leads ORDER BY source,url"):
             row = json.loads(data)
@@ -79,6 +100,7 @@ def snapshot(state):
                     title=row["title"],
                     company=row["company"],
                     location=", ".join(row["locations"]),
+                    url=lead_link(row, hosts),
                     reported=row.get("source_reported_at"),
                 )
             )

@@ -25,3 +25,21 @@ def test_compare_unrated():
     assert diff["candidate"]["positive"] == 1
     assert diff["entered"] == ["X · ML · 20"]
     assert diff["left"] == ["X · ML · 19"]
+
+
+def test_company_topic_links():
+    from intent_job_agent.workbench_web import lead_link
+
+    hosts = {"Example": "careers.example.com"}
+    row = dict(
+        company="Example", title="Data Scientist Intern", locations=["Chicago, IL"], url="https://careers.example.com/x"
+    )
+    assert lead_link(row, hosts) == row["url"]
+    for changes in [
+        dict(company="Other"),
+        dict(title="Senior Data Scientist"),
+        dict(title="Account Executive"),
+        dict(locations=["London, UK"]),
+        dict(url="https://careers.example.com.example.org/x"),
+    ]:
+        assert not lead_link(row | changes, hosts)

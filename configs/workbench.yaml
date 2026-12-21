@@ -2,3 +2,25 @@ stale_minutes: 60
 affected_sources: 2
 minimum_interval_seconds: 60
 poll_seconds: 30
+# Candidate topic hosts for manual review only. No live collection.
+topic_hosts:
+  NVIDIA: nvidia.wd5.myworkdayjobs.com
+  KLA: kla.wd1.myworkdayjobs.com
+  Qualcomm: qualcomm.eightfold.ai
+  Analog Devices: analogdevices.wd1.myworkdayjobs.com
+  Skyworks: careers.skyworksinc.com
+  Marvell: marvell.wd1.myworkdayjobs.com
+  Micron Technology: micron.wd1.myworkdayjobs.com
+  GlobalFoundries: globalfoundries.wd1.myworkdayjobs.com
+  ASML: asml.wd3.myworkdayjobs.com
+  Intel: intel.wd1.myworkdayjobs.com
+  Applied Materials: amat.wd1.myworkdayjobs.com
+  Samsung: sec.wd3.myworkdayjobs.com
+  AMD: careers.amd.com
+  Broadcom: broadcom.wd1.myworkdayjobs.com
+  Tesla: www.tesla.com
+  Apple: jobs.apple.com
+  Microsoft: apply.careers.microsoft.com
+  Amazon: amazon.jobs
+  Meta: www.metacareers.com
+  TikTok: lifeattiktok.com

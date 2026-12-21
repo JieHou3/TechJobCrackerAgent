@@ -77,7 +77,14 @@ async function show(r,btn,clicked){
   const back=node("button","返回列表");back.id="back";back.onclick=()=>btn.focus();
   panel.replaceChildren(back,node("small",r.company+"　/　"+r.source),node("h2",r.title),node("div",r.location));
   if(clicked&&innerWidth<=800)panel.scrollIntoView();
-  if(!r.post){panel.append(node("p","专题报告时间　"+fmt(r.reported)+" · 等待官网核实"));return}
+  if(!r.post){
+    panel.append(node("p","专题报告时间　"+fmt(r.reported)+" · 待核实开放状态、美国地点、签证及身份限制"));
+    if(r.url){
+      const a=node("a","核查专题链接 ↗　"+new URL(r.url).hostname);
+      a.href=r.url;a.target="_blank";a.rel="noopener noreferrer";panel.append(a)
+    }
+    return
+  }
   panel.append(node("p","首次发现　"+fmt(r.first_seen)+"\n最近观察　"+fmt(r.seen)),
     node("small","提醒编号 "+r.short+" · 版本 "+r.version.slice(0,12)));
   try{
@@ -121,12 +128,13 @@ function render(){
     b.onclick=()=>{el("reset").click();el("view").value=key;resetPage()};
     el("tiles").append(b)
   }
-  const rows=(view==="leads"?feed.leads:feed.cards).filter(r=>{
-    if(view!=="leads" && ((r.priority==="excluded")!==(view==="excluded")))return false;
+  const topic=view==="focus"||view==="leads";
+  const rows=(view==="focus"?feed.focused:topic?feed.leads:feed.cards).filter(r=>{
+    if(!topic && ((r.priority==="excluded")!==(view==="excluded")))return false;
     if(el("queue").value&&el("queue").value!==r.action)return false;
     if(el("company").value&&el("company").value!==r.company)return false;
-    if(view!=="leads"&&((el("family").value&&!r.families.includes(el("family").value))||(el("priority").value&&r.priority!==el("priority").value)||(el("reason").value&&!r.reasons.includes(el("reason").value))))return false;
-    if(groups[view]?!groups[view][1](r):!["leads","all","excluded"].includes(view)&&!(view==="recovery"?r.recovery:r.kind===view))return false;
+    if(!topic&&((el("family").value&&!r.families.includes(el("family").value))||(el("priority").value&&r.priority!==el("priority").value)||(el("reason").value&&!r.reasons.includes(el("reason").value))))return false;
+    if(groups[view]?!groups[view][1](r):!["leads","focus","all","excluded"].includes(view)&&!(view==="recovery"?r.recovery:r.kind===view))return false;
     if(level==="intern"&&!/\bintern(ship)?s?\b/i.test(r.title))return false;
     if(level==="grad"&&!/new.?grad|entry.?level|early.?career|junior|university.?grad/i.test(r.title))return false;
     const hay=[r.company,r.title,r.location,r.short,r.post,r.url].join(" ").toLowerCase();
@@ -172,6 +180,12 @@ el("metrics").ontoggle=async()=>{
 async function load(){
   feed=await (await fetch("/feed")).json();
   if(!feed){el("time").textContent="尚无可用快照，等待本机同步。";setTimeout(load,5000);return}
+  feed.focused=Array.from(new Map(feed.leads.filter(x=>x.url).map(x=>[x.url,x])).values());
+  feed.focused.sort((a,b)=>(b.reported||"").localeCompare(a.reported||""));
+  const topics=el("topics");
+  topics.hidden=!feed.focused.length;
+  topics.textContent="重点科技与半导体公司 · "+feed.focused.length+" 条待核线索 ↗";
+  topics.onclick=()=>{el("reset").click();el("view").value="focus";resetPage()};
   if(feed.live)el("view").value="top";
   el("compare").hidden=!feed.token;
   el("compare").ontoggle=async()=>{
