@@ -5,9 +5,25 @@
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:start}#list{display:grid;gap:7px;grid-template-columns:minmax(0,1fr)}.row{text-align:left;width:100%;padding:13px 16px;color:#173735;overflow-wrap:anywhere}.row b,.row small{display:block}.row b{font-size:16px;margin:3px 0}aside{background:white;border:1px solid #d9e3e1;border-radius:14px;padding:20px;position:sticky;top:12px;max-height:94vh;overflow:auto;overflow-wrap:anywhere}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;color:#126354}details{padding:9px 0}#count{margin-right:auto}footer{margin:22px 0}#back{display:none}
 @media(max-width:800px){.grid{display:block}aside{position:static;max-height:none;margin-top:12px;padding:15px}#back{display:block}header{font-size:13px}h1{font-size:25px}nav>*{flex:auto}main{padding:18px 4%}.bar{gap:6px}.bar button{padding:7px}}
 .evidence{background:#f4f7f6;border-radius:10px;padding:6px 14px;margin:8px 0}.evidence p{font-size:14px;margin:8px 0}.evidence b{color:#116557}#detail>p{margin:7px 0}#detail .bar{background:#f4f6f5;padding:10px;border-radius:10px}.row small{line-height:1.7}#save{background:#135e56;color:white}summary{font-weight:600}details{padding:5px 0}#time{font-size:14px}
+#tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}
+#tiles button{text-align:left;padding:13px 19px;color:#35635c;border-radius:14px}
+#tiles b{display:block;font:600 30px/1.3 "Segoe UI",sans-serif;color:#143e38}
+#tiles button[aria-pressed=true]{background:#114940;color:white}
+#tiles button[aria-pressed=true] b{color:#acffda}
+#slots{display:flex;gap:4px;margin:9px 0}#slots i{flex:1;height:13px;background:#d7e1df;border-radius:3px}
+#slots .success{background:#14856b}#slots .missing{background:#edb467}
+#slots .running,#slots .due{background:#528bd1}#slots .error{background:#cb6650}
+#monitor{background:white;border-radius:14px;padding:12px 18px;border:1px solid #dae4e0}
+#signal{font-weight:600;color:#995119}#info{display:none}
+@media(max-width:650px){#tiles{grid-template-columns:repeat(2,1fr)}}
 </style>
 <header><strong>TechJobCrackerAgent</strong><span>本地工作台　/　PT</span></header>
-<main><h1>机会收件箱</h1>
+<main><h1>今日机会</h1>
+<div id="tiles"></div><section id="monitor">
+<div id="signal" role="status">正在读取采集记录…</div>
+<div id="slots"></div><small id="summary"></small>
+<details><summary>各轮详情</summary><div id="rounds"></div></details>
+<small>时间为本机首见，官网发布时间及开放状态请查原文。此页面不外发通知。</small></section>
 <div id="time" class="muted">正在加载本地快照…</div><div id="info">首见时间来自本机记录。官网发布时间未知，开放状态以官网为准。</div>
 <details><summary>采集健康与专题来源</summary><pre id="health"></pre></details>
 <details id="metrics"><summary>验收进度与本人抽查</summary><pre id="stats">正在读取本地记录…</pre></details>

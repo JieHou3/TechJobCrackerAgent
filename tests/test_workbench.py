@@ -151,6 +151,10 @@ def test_full_paging_and_host(pilot):
             page.goto(url)
             page.wait_for_selector("aside a")
             assert page.locator(".row").count() == 10
+            assert page.locator("#tiles button").count() == 4
+            page.locator("#tiles button").last.click()
+            assert page.locator(".row").count() == 0
+            page.click("#reset")
             page.click("#next")
             assert page.locator(".row").count() == 3
             page.fill("#q", "id10")

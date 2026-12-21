@@ -1,0 +1,15 @@
+"""Synthetic replay of a late start and missing tail."""
+
+from datetime import UTC, datetime
+
+from intent_job_agent.config import DiscoverySchedule
+from intent_job_agent.workbench_web import timeline
+
+
+def test_missing_tail():
+    now = datetime(2026, 12, 21, 6, tzinfo=UTC)
+    ticks = [(f"2026-12-21T0{i // 2}:{i % 2 * 30:02}:00.000000+00:00", "success") for i in range(6)]
+    slots = timeline(now, DiscoverySchedule(), ticks)
+    assert len(slots) == 25
+    assert [state for _, state in slots] == ["missing"] * 16 + ["success"] * 6 + ["missing"] * 3
+    assert timeline(now.replace(hour=1), DiscoverySchedule(), [])[-1][1] == "future"

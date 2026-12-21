@@ -9,14 +9,16 @@ import sqlite3
 import threading
 import webbrowser
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo
 
 import yaml
 
-from .workbench import private
+from .config import Settings
+from .workbench import connect, private
 from .workbench_alerts import POLICY, observe
 from .workbench_report import report
 from .workbench_review import history, save, statuses
@@ -56,12 +58,14 @@ def snapshot(state):
         }
         actions = statuses(db)
         cards = []
+        fresh = {row[0] for row in db.execute("SELECT DISTINCT post FROM events WHERE kind='new' AND baseline=0")}
         for r in db.execute("""SELECT post,version,first_seen,seen,scope,url,
             json_extract(data,'$.title') title,json_extract(data,'$.company') company,
             json_extract(data,'$.location') location,json_extract(data,'$.source') source
             FROM cards ORDER BY first_seen DESC,post"""):
             card = {**dict(r), **latest.get(r["post"], {})}
             card["short"] = hashlib.sha256(card["post"].encode()).hexdigest()[:10]
+            card["fresh"] = r["post"] in fresh
             card["url"] = public_link(r["url"])
             card.update(scores[r["post"]])
             card.update(actions[r["post"]])
@@ -100,7 +104,30 @@ def detail(state, post, version):
         )
 
 
-def server(state, port=0, *, review=False):
+def timeline(now, policy, ticks):
+    zone = ZoneInfo(policy.timezone)
+    start = now.astimezone(zone).replace(hour=policy.start_hour, minute=0, second=0, microsecond=0)
+    actual = {datetime.fromisoformat(slot): state for slot, state in ticks}
+    result = []
+    for i in range((policy.end_hour - policy.start_hour) * 2 + 1):
+        at = start + timedelta(minutes=i * 30)
+        default = "future" if now < at else "due" if now < at + timedelta(minutes=5) else "missing"
+        result.append((at.strftime("%H:%M"), actual.get(at, default)))
+    return result
+
+
+def monitor(source):
+    if not source:
+        return None
+    policy = Settings.load(POLICY.with_name("default.yaml")).discovery.schedule
+    with closing(connect(source, True)) as db:
+        db.execute("BEGIN")
+        ticks = db.execute("SELECT slot,state FROM discovery_ticks ORDER BY slot DESC LIMIT 100").fetchall()
+        runs = db.execute("SELECT coalesce(sum(last_complete_run),0) FROM discovery_sources").fetchone()[0]
+    return dict(slots=timeline(datetime.now(UTC), policy, ticks), latest=ticks[0][0] if ticks else None, runs=runs)
+
+
+def server(state, port=0, *, review=False, source=None, status=None):
     token = secrets.token_urlsafe(32) if review else None
 
     class Handler(BaseHTTPRequestHandler):
@@ -154,6 +181,11 @@ def server(state, port=0, *, review=False):
             if path in ("/", "/app.js"):
                 name, kind = ("workbench.html", "text/html") if path == "/" else ("workbench.js", "text/javascript")
                 return self.reply(Path(__file__).with_name(name).read_text(encoding="utf-8"), kind)
+            if path == "/monitor":
+                try:
+                    return self.reply(dict(sync=status, plan=monitor(source)))
+                except (OSError, ValueError, sqlite3.Error):
+                    return self.reply(dict(sync=status, plan=None))
             if path == "/metrics":
                 return self.reply(report(state))
             if path == "/health":
@@ -162,13 +194,17 @@ def server(state, port=0, *, review=False):
                     return self.reply(
                         dict(
                             at=h["read_at"],
+                            slot=(h.get("tick") or {}).get("slot"),
                             added=h["added"],
                             active=h["active"],
                             runs=sum(x["run"] for x in h["sources"].values()),
                         )
                     )
             if path == "/feed":
-                return self.reply(snapshot(state) | dict(token=token))
+                try:
+                    return self.reply(snapshot(state) | dict(token=token, live=bool(source)))
+                except (OSError, sqlite3.Error, TypeError, ValueError):
+                    return self.reply(None, code=503)
             if path == "/detail":
                 q = parse_qs(query)
                 return self.reply(detail(state, q.get("post", [""])[0], q.get("version", [""])[0]))
@@ -187,17 +223,19 @@ def main():
     stop = threading.Event()
     if args.source:
         delay = max(10, yaml.safe_load(POLICY.read_text(encoding="utf8"))["poll_seconds"])
-        observe(args.source, args.state, datetime.now(UTC))
+        status = {"text": "正在同步"}
 
         def watch():
-            while not stop.wait(delay):
+            while not stop.is_set():
                 try:
-                    observe(args.source, args.state, datetime.now(UTC))
+                    result = observe(args.source, args.state, datetime.now(UTC))
+                    status["text"] = "已同步" if result is not None else "其他进程正在处理"
                 except (ValueError, OSError, sqlite3.Error, yaml.YAMLError):
-                    print("Local sync paused for this interval", flush=True)
+                    status["text"] = "同步失败，稍后自动重试"
+                stop.wait(delay)
 
         threading.Thread(target=watch, daemon=True).start()
-    with server(args.state, review=args.review) as http:
+    with server(args.state, review=args.review, source=args.source, status=status if args.source else None) as http:
         print(f"http://127.0.0.1:{http.server_port}/", flush=True)
         if args.open:
             webbrowser.open(f"http://127.0.0.1:{http.server_port}/")

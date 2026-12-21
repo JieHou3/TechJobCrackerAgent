@@ -83,19 +83,36 @@ async function show(r,btn,clicked){
     panel.append(node("h3","岗位原文"),node("pre",d.description));
   }catch{if(ticket===focus)panel.append(node("p","详情已失效或不可用，请刷新核查。"))}
 }
+const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+const groups={
+  top:["优先待审",r=>["priority","review"].includes(r.priority)&&r.action==="pending"],
+  today:["今日首见",r=>r.fresh&&day.format(new Date(r.first_seen))===day.format(Date.now())],
+  recent:["近 5 小时首见",r=>r.fresh&&Date.now()-Date.parse(r.first_seen)>=0&&Date.now()-Date.parse(r.first_seen)<18000000],
+  prep:["准备申请",r=>r.action==="prepare"]
+};
+for(const [key,[name]] of Object.entries(groups))option(el("view"),key,name);
 function render(){
   const view=el("view").value,level=el("level").value,terms=el("q").value.trim().toLowerCase().split(/\s+/);
+  el("tiles").replaceChildren();
+  for(const [key,[name,test]] of Object.entries(groups)){
+    const b=node("button",name);
+    b.append(node("b",feed.cards.filter(r=>r.priority!=="excluded"&&test(r)).length));
+    b.setAttribute("aria-pressed",String(view===key));
+    b.onclick=()=>{el("reset").click();el("view").value=key;resetPage()};
+    el("tiles").append(b)
+  }
   const rows=(view==="leads"?feed.leads:feed.cards).filter(r=>{
     if(view!=="leads" && ((r.priority==="excluded")!==(view==="excluded")))return false;
     if(el("queue").value&&el("queue").value!==r.action)return false;
     if(el("company").value&&el("company").value!==r.company)return false;
     if(view!=="leads"&&((el("family").value&&!r.families.includes(el("family").value))||(el("priority").value&&r.priority!==el("priority").value)||(el("reason").value&&!r.reasons.includes(el("reason").value))))return false;
-    if(!["leads","all","excluded"].includes(view)&&!(view==="recovery"?r.recovery:r.kind===view))return false;
+    if(groups[view]?!groups[view][1](r):!["leads","all","excluded"].includes(view)&&!(view==="recovery"?r.recovery:r.kind===view))return false;
     if(level==="intern"&&!/\bintern(ship)?s?\b/i.test(r.title))return false;
     if(level==="grad"&&!/new.?grad|entry.?level|early.?career|junior|university.?grad/i.test(r.title))return false;
     const hay=[r.company,r.title,r.location,r.short,r.post,r.url].join(" ").toLowerCase();
     return terms.every(t=>hay.includes(t))
   });
+  if(groups[view])rows.sort((a,b)=>Date.parse(b.first_seen)-Date.parse(a.first_seen));
   const total=Math.max(1,Math.ceil(rows.length/size));
   page=Math.max(0,Math.min(page,total-1));
   el("count").textContent=rows.length.toLocaleString()+" 条";
@@ -132,6 +149,8 @@ el("metrics").ontoggle=async()=>{
 };
 async function load(){
   feed=await (await fetch("/feed")).json();
+  if(!feed){el("time").textContent="尚无可用快照，等待本机同步。";setTimeout(load,5000);return}
+  if(feed.live)el("view").value="top";
   for(const [select,values] of [["company",feed.cards.concat(feed.leads).map(c=>c.company)],["reason",feed.cards.flatMap(c=>c.reasons)]]){
     for(const value of [...new Set(values)].sort()){
       const opt=node("option",select==="reason"?(names[value]||value):value);opt.value=value;el(select).append(opt)
@@ -141,10 +160,11 @@ async function load(){
   feed.cards.sort((a,b)=>rank[a.priority]-rank[b.priority]);
   const h=feed.health,t=h.tick;
   const runs=Object.values(h.sources).reduce((v,s)=>v+s.run,0);
-  setInterval(async()=>{
+  async function refresh(){
     try{
       const status=await (await fetch("/health")).json();
-      if(status.runs!==runs){
+      if(status.runs!==runs||status.slot!==(t?.slot??null)){
+        if(!touched){location.reload();return}
         const reload=node("button","有新的采集结果 · 刷新");
         reload.onclick=()=>location.reload();
         el("refresh").replaceChildren(reload,node("small","　请先保存正在编辑的备注"))
@@ -152,7 +172,8 @@ async function load(){
         el("refresh").textContent="工作台近两分钟未同步，当前是历史快照。"
       }else el("refresh").textContent="";
     }catch{el("refresh").textContent="本地工作台已断开。"}
-  },15000);
+  }
+  setInterval(refresh,15000);
   el("time").textContent="最近采集时隙 "+fmt(t?.slot)+" · 工作台读取 "+fmt(h.read_at)+" · 官网 "+h.active+" · 专题 "+h.leads;
   const n=h.notifications||{};
   el("health").textContent=["本机监控 "+(h.pulse?.condition||"未运行")+" · "+fmt(h.pulse?.at)+" · 电脑离线时无法告警",
@@ -163,4 +184,28 @@ async function load(){
     ...Object.entries(h.sources).map(([s,v])=>s.slice(0,8)+"　"+v.attempt+"　最近完整 "+fmt(v.complete_at))].join("\n");
   render()
 }
-load().catch(()=>el("time").textContent="快照不可用，请检查本机同步状态。");
+let touched=false;
+for(const event of ["input","click"])document.addEventListener(event,()=>{touched=true});
+async function monitor(){
+  try{
+    const {sync,plan}=await (await fetch("/monitor")).json();
+    if(!plan){el("signal").textContent="采集记录不可用 · "+(sync?.text||"静态快照");return}
+    const synced=feed?.health;
+    const behind=!synced||plan.runs!==Object.values(synced.sources).reduce((a,s)=>a+s.run,0)||plan.latest!==synced.tick?.slot;
+    el("signal").textContent="最近采集时隙 "+fmt(plan.latest)+"　·　"+(behind?"列表尚未跟上采集 · "+(sync?.text||"历史快照"):sync?.text||"静态快照");
+    const states={missing:"未见记录",success:"成功",future:"待执行",running:"进行中",due:"等待启动"};
+    const counts={};
+    el("slots").replaceChildren();
+    const lines=[];
+    for(const [at,state] of plan.slots){
+      const label=states[state]||state;
+      counts[label]=(counts[label]||0)+1;
+      const x=node("i","");x.className=states[state]?state:"error";x.title=at+" "+label;
+      lines.push(x.title);el("slots").append(x)
+    }
+    el("summary").textContent="今日计划 "+plan.slots.length+" 轮　/　"+Object.entries(counts).map(([key,n])=>key+" "+n).join("　·　");
+    el("rounds").textContent=lines.join("　")
+  }catch{el("signal").textContent="工作台连接中断，保留上次快照"}
+}
+monitor();setInterval(monitor,15000);
+load().then(monitor).catch(()=>el("time").textContent="快照不可用，请检查本机同步状态。");
