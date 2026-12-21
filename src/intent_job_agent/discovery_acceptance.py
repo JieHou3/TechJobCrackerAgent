@@ -164,6 +164,8 @@ def readiness(settings, catalog, a=None, b=None):
         duplicates=duplicate,
         employers=coverage["totals"],
         two_paths=matrix["two_paths"],
+        two_available=matrix["two_available"],
+        local_hits={c["id"]: c["hits"] for c in matrix["cells"]},
         missing=missing,
         manual_verification=manual,
         automated_checks_passed=not missing,

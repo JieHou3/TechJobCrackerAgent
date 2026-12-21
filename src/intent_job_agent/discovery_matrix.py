@@ -128,7 +128,10 @@ def search(settings, *, limit, offset=0, now=None):
                 entry["paths"].append(item["path"])
         rows = sorted(matches.values(), key=lambda row: row["observed_at"], reverse=True)
         count = len(rows)
+        hits = {path: sum(path in row["paths"] for row in rows) for path in sorted(paths)}
         cell.update(
+            hits=hits,
+            hit_paths=[key for key, count_for_path in hits.items() if count_for_path],
             status="searched_local" if paths else "not_run",
             paths=sorted(paths),
             manual_checked_at=checks.get(cell["id"]),
@@ -143,6 +146,7 @@ def search(settings, *, limit, offset=0, now=None):
         country="US",
         limit=limit,
         offset=offset,
-        two_paths=sum(len(c["paths"]) >= 2 for c in plan["cells"]),
+        two_available=sum(len(c["paths"]) >= 2 for c in plan["cells"]),
+        two_paths=sum(len(c["hit_paths"]) >= 2 for c in plan["cells"]),
         cells=plan["cells"],
     )
