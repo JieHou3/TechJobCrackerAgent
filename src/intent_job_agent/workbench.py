@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS reviews(seq INTEGER PRIMARY KEY,post TEXT,version TEX
 CREATE TABLE IF NOT EXISTS review_metrics(seq INTEGER PRIMARY KEY,seconds INTEGER,audit TEXT);
 CREATE TABLE IF NOT EXISTS outbox(run INTEGER,post TEXT,kind TEXT,version TEXT,stamp TEXT,reason TEXT,
     status TEXT,batch TEXT,due TEXT,created TEXT,PRIMARY KEY(run,post,kind));
+CREATE TABLE IF NOT EXISTS recovery_members(event_id INTEGER PRIMARY KEY,slot TEXT,channel TEXT,recipient TEXT);
 CREATE TABLE IF NOT EXISTS message_members(channel TEXT,recipient TEXT,batch TEXT,run INTEGER,post TEXT,
     kind TEXT,version TEXT,PRIMARY KEY(run,post,kind));
 CREATE TABLE IF NOT EXISTS attempts(channel TEXT,recipient TEXT,batch TEXT,status TEXT,started TEXT,finished TEXT,
@@ -129,7 +130,7 @@ def _sources(src):
     }
 
 
-def sync(source: Path, state: Path, *, now=None):
+def sync(source: Path, state: Path, *, now=None, destination=None):
     from .workbench_outbox import stage
 
     target = state / "workbench.sqlite"
@@ -162,6 +163,20 @@ def sync(source: Path, state: Path, *, now=None):
                         "SELECT report FROM discovery_ticks WHERE missed_slots>0 AND report IS NOT NULL"
                     )
                 }
+            waiting = set()
+            if tick and tick["state"] == "running" and tick["missed_slots"] > 0:
+                # The scheduler serializes collection. Older runs may still be unconsumed.
+                if "started_at" in {r[1] for r in src.execute("PRAGMA table_info(discovery_ticks)")}:
+                    waiting = {
+                        r[0]
+                        for r in src.execute(
+                            """SELECT id FROM discovery_runs
+                         WHERE started_at >= (SELECT started_at FROM discovery_ticks WHERE slot=?)""",
+                            (tick["slot"],),
+                        )
+                    }
+                else:
+                    waiting = {max((s["run"] for s in sources.values()), default=0)}
             changed = baseline
             added = 0
             for scope, info in sources.items():
@@ -187,7 +202,7 @@ def sync(source: Path, state: Path, *, now=None):
                             post,
                             kind,
                             event.get("version_hash"),
-                            run in recovery,
+                            run in recovery or run in waiting,
                             quiet,
                             event.get("last_seen_at"),
                         ),
@@ -205,11 +220,35 @@ def sync(source: Path, state: Path, *, now=None):
                     "SELECT job_id,post_id,version_hash FROM analysis_queue WHERE status='analysis_pending'"
                 )
             )
+            from .workbench_outbox import grouping
+
+            now = now or datetime.now(UTC)
+            for run, slot in out.execute("""SELECT DISTINCT q.run,m.slot FROM outbox q
+                JOIN recovery_members m ON m.event_id=q.rowid WHERE q.status='held'""").fetchall():
+                if run not in recovery:
+                    continue
+                final = src.execute("SELECT report FROM discovery_ticks WHERE slot=?", (slot,)).fetchone()
+                if final and final[0] and json.loads(final[0]).get("run_id") == run:
+                    batch, due = grouping(run, True, now)
+                    out.execute(
+                        "UPDATE outbox SET status='proposed',batch=?,due=? WHERE run=? AND status='held'",
+                        (batch, due, run),
+                    )
+            notifications = stage(out, now)
+            for run in waiting:
+                out.execute(
+                    """INSERT OR IGNORE INTO recovery_members
+                    SELECT rowid,?,?,? FROM outbox WHERE run=? AND status='proposed'""",
+                    (tick["slot"], *(destination or (None, None)), run),
+                )
+                held = out.execute("UPDATE outbox SET status='held' WHERE run=? AND status='proposed'", (run,)).rowcount
+                notifications["proposed"] -= held
+                notifications["held"] = notifications.get("held", 0) + held
             report = dict(
                 baseline=baseline,
                 added=added,
                 assessed=assessed,
-                notifications=stage(out, now or datetime.now(UTC)),
+                notifications=notifications,
                 active=len(keys),
                 isolated=isolated,
                 leads=topics,

@@ -169,7 +169,7 @@ def _payload(db, source, batch, body, floor):
         src.execute("BEGIN")
         for r in db.execute(
             """SELECT q.rowid event_id,q.*,c.run seen_run,c.scope FROM outbox q JOIN cards c USING(post,version)
-            WHERE q.status='proposed' AND batch=? AND q.rowid>?""",
+            WHERE q.status='proposed' AND batch=? AND (q.rowid>? OR q.rowid IN (SELECT event_id FROM resumable))""",
             (batch, floor),
         ):
             current = actions[r["post"]]
@@ -194,7 +194,7 @@ def cycle(source, state, now, target=None):
         with dispatcher(state, target) as live:
             return cycle(source, state, now, live)
     policy = yaml.safe_load(POLICY.read_text(encoding="utf8"))
-    report = sync(source, state, now=now)
+    report = sync(source, state, now=now, destination=target[:2] if target else None)
     condition = health(report, now, policy)
     at = now.astimezone(UTC).isoformat()
     with closing(private(state, False)) as db, db:
@@ -214,11 +214,17 @@ def cycle(source, state, now, target=None):
         ).fetchone()[0]
         if last and (now - datetime.fromisoformat(last)).total_seconds() < policy["minimum_interval_seconds"]:
             return result
+        db.execute(
+            """CREATE TEMP TABLE resumable AS SELECT event_id FROM recovery_members
+                      WHERE channel=? AND recipient=?""",
+            (channel, recipient),
+        )
         rows = db.execute(
             """SELECT batch,body,due FROM routes WHERE channel=? AND recipient=? AND reserved IS NULL
             AND body IS NOT NULL AND expired=0 AND due<=?
             UNION ALL SELECT batch,NULL,max(due) FROM outbox
-            WHERE status='proposed' AND rowid>? GROUP BY batch HAVING max(due)<=?
+            WHERE status='proposed' AND (rowid>? OR rowid IN (SELECT event_id FROM resumable))
+            GROUP BY batch HAVING max(due)<=?
             ORDER BY 3,1""",
             (channel, recipient, at, floor, at),
         ).fetchall()

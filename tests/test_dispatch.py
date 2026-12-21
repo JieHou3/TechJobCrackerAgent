@@ -136,3 +136,41 @@ def test_one_message_two_postings(pilot):
     assert len(calls) == 1 and "2 candidates" in calls[0]
     metrics = report(pilot[1])
     assert metrics["accepted_messages"] == 1 and metrics["channel_samples"] == 2
+
+
+@pytest.mark.parametrize("first,count", [("fixture", 2), ("other", 1), (None, 1)])
+def test_recovery_restart(pilot, first, count):
+    ready(pilot)
+    calls = []
+    alerts.cycle(*pilot, T)
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        db.execute("update discovery_ticks set state='running',missed_slots=5,report=null")
+    change(pilot, "a", 2)
+    target = ("fake", first, fake(calls)[2]) if first else None
+    alerts.cycle(*pilot, T + timedelta(seconds=5), target)
+    assert not calls
+    change(pilot, "b", 2)
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        db.execute("update discovery_ticks set state='success',report=json_object('run_id',2)")
+    for i in (71, 140):
+        alerts.cycle(*pilot, T + timedelta(seconds=i), fake(calls))
+    assert len(calls) == 1 and f"{count} candidates" in calls[0]
+
+
+def test_serial_recovery_leaves_previous_run_available(pilot):
+    ready(pilot)
+    calls = []
+    alerts.cycle(*pilot, T)
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        db.execute("alter table discovery_ticks add column started_at text")
+        db.execute("update discovery_ticks set started_at=slot,state='running',missed_slots=5")
+        db.execute("insert into discovery_runs values(2,?,null)", ((T - timedelta(hours=1)).isoformat(),))
+        db.execute("insert into discovery_runs values(3,?,null)", (T.isoformat(),))
+    change(pilot, "a", 2)
+    change(pilot, "b", 3)
+    alerts.cycle(*pilot, T + timedelta(seconds=5), fake(calls))
+    assert len(calls) == 1 and "1 candidates" in calls[0]
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        db.execute("update discovery_ticks set state='partial',report=json_object('run_id',3)")
+    alerts.cycle(*pilot, T + timedelta(seconds=70), fake(calls))
+    assert len(set(calls)) == 2
