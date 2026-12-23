@@ -28,25 +28,61 @@ def verified(directory, entry):
 
 def match(library, job):
     title = job.get("title") or ""
-    body = title + " " + (job.get("description") or "")
+    description = job.get("description") or ""
+    grouped = "track_projects" in library
+    body = title + " " + description
 
-    def found(term, text=body):
+    def found(term, text=None):
+        if text is None:
+            if grouped:
+                return found(term, title) or found(term, description)
+            text = body
         return bool(re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.I))
 
-    scores = {k: sum(4 * found(t, title) + found(t) for t in terms) for k, terms in library["tracks"].items()}
     projects = library["projects"]
+    if grouped:
+        groups = library["track_projects"]
+        if not isinstance(groups, dict) or groups.keys() != library["tracks"].keys():
+            raise ValueError("Missing project groups")
+        ranks = {
+            k: (sum(found(t, title) for t in terms), sum(found(t) for t in terms))
+            for k, terms in library["tracks"].items()
+        }
+        best = max(ranks.values(), default=(0, 0))
+        winners = [k for k in ranks if ranks[k] == best]
+        if best == (0, 0) or len(winners) != 1:
+            raise ValueError("Review track")
+        track = winners[0]
+        seen = set()
+        for group, ids in groups.items():
+            if not isinstance(ids, list) or not ids:
+                raise ValueError("Empty track")
+            for key in ids:
+                if (
+                    not isinstance(key, str)
+                    or key in seen
+                    or key not in projects
+                    or projects[key].get("track", group) != group
+                ):
+                    raise ValueError("Invalid track selection")
+                seen.add(key)
+        projects = {k: projects[k] for k in groups[track]}
+        weights = 1 + max(len(terms) for terms in library["tracks"].values())
+        scores = {k: n * weights + total for k, (n, total) in ranks.items()}
     matches = {k: [t for t in item["terms"] if found(t)] for k, item in projects.items()}
-    if not any(scores.values()) and not any(
-        term.casefold() not in {"python", "sql", "api"} for terms in matches.values() for term in terms
-    ):
-        raise ValueError("No matching evidence")
-    for key, items in matches.items():
-        track = projects[key].get("track")
-        if track in scores and items:
-            scores[track] += 1
-    if not any(scores.values()):
-        raise ValueError("Unknown track")
-    track = max(scores, key=scores.get)
+    if not grouped:
+        scores = {k: sum(4 * found(t, title) + found(t) for t in terms) for k, terms in library["tracks"].items()}
+        if not any(scores.values()) and not any(
+            term.casefold() not in {"python", "sql", "api"} for terms in matches.values() for term in terms
+        ):
+            raise ValueError("No matching evidence")
+        for key, items in matches.items():
+            track = projects[key].get("track")
+            if track in scores and items:
+                scores[track] += 1
+        if not any(scores.values()):
+            raise ValueError("Unknown track")
+        track = max(scores, key=scores.get)
     terms = {t.casefold() for items in matches.values() for t in items}
     gaps = [
         t

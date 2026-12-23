@@ -50,6 +50,13 @@ def render(state, job, digest):
     directory = state / "resume"
     if directory.is_symlink():
         raise ValueError("Unexpected library")
+    if not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError("Invalid library digest")
+    versioned = directory / digest
+    if versioned.is_symlink() or versioned.resolve() != directory.resolve() / digest:
+        raise ValueError("Unexpected library version")
+    if versioned.is_dir():
+        directory = versioned
     library = json.loads(verified(directory, dict(file="library.json", sha256=digest)))
     info = match(library, job)
     track = info["track"]
@@ -113,12 +120,13 @@ def generate(state, post, version, digest, secret):
         bundle.mkdir()
         for name in ("resume.tex", "resume.pdf"):
             (tmp / name).rename(bundle / name)
+        grouped = "track_projects" in library
         handoff = dict(
             schema=1,
             review_required=True,
             library_sha256=digest,
-            source=library.get("origin"),
-            references=library.get("additional_sources", []),
+            source=track if grouped else library.get("origin"),
+            references=list(info["sources"].values()) if grouped else library.get("additional_sources", []),
             match=info,
             job="job.json",
             draft="resume.tex",

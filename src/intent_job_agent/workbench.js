@@ -65,11 +65,11 @@ function reviews(panel,r,d){
               }catch{if(pdf.isConnected)result.textContent="附件复核失败，请刷新岗位并重新生成。"}
               finally{pdf.disabled=false}
             };
-            result.replaceChildren(pdf,node("p","方向 · "+({ai:"AI / MLE",data:"数据工程",science:"工业数据科学"}[d.track]||d.track)),
+            result.replaceChildren(pdf,node("p","方向 · "+({ai:"AI / MLE",agent:"AI 工程",ml:"机器学习工程",ds:"数据科学 / 数据工程",semi:"半导体 AI",data:"数据工程",science:"工业数据科学"}[d.track]||d.track)),
               node("p","项目词命中 · "+([...new Set(Object.values(d.matches).flat())].join(", ")||"仅方向匹配")),
               node("p","待核词（未作为新经历添加） · "+(d.missing.join(", ")||"无词表缺口")),
               node("small","需本人复核 · "+d.archive));
-          }catch{result.textContent="未生成。请核对岗位版本、底稿、匹配证据及单页编译。"}
+          }catch{result.textContent="未生成。请核对岗位版本、底稿方向是否明确、匹配证据及单页编译。"}
           finally{make.disabled=false}
         };
         panel.append(make,result)

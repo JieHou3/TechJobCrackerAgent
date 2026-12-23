@@ -53,7 +53,17 @@ def test_archive(tmp_path, monkeypatch, newline):
         projects={"model": dict(source="demo", terms=["Python"], track="ai", **item("a.tex", "MODEL"))},
         templates={"ai": item("t.tex", "@@SUMMARY@@" + newline + "@@PROJECTS@@")},
     )
+    if newline == "\r\n":
+        lib.update(track_projects={"ai": ["model"], "ds": ["other"]}, origin="both", additional_sources=["other"])
+        lib["tracks"]["ds"] = ["Analyst"]
+        lib["projects"]["other"] = dict(source="other", terms=["Spark"], track="ds", **item("other.tex", "OTHER"))
     digest = item("library.json", json.dumps(lib))["sha256"]
+    if newline == "\r\n":
+        dest = folder / digest
+        dest.mkdir()
+        for f in list(folder.glob("*.*")):
+            f.rename(dest / f.name)
+        folder = dest
     job = dict(
         company="../../Synthetic",
         post="a",
@@ -88,6 +98,9 @@ def test_archive(tmp_path, monkeypatch, newline):
     import base64
     from pathlib import Path
 
+    if newline == "\r\n":
+        handoff = json.loads((Path(result["archive"]) / "handoff.json").read_text(encoding="utf8"))
+        assert handoff["source"] == "ai" and handoff["references"] == ["demo"]
     assert base64.b64decode(download()["pdf"]) == b"synthetic"
     for changes in [dict(post="other"), dict(version="v2"), dict(ticket="../outside"), dict(ticket=[])]:
         with pytest.raises(ValueError):
@@ -147,3 +160,34 @@ def test_redirected_archive(tmp_path, monkeypatch):
     monkeypatch.setattr(type(archive), "resolve", redirected)
     with pytest.raises(ValueError):
         archive_parent(tmp_path, "post", {})
+
+
+def test_track_specific_evidence():
+    lib = dict(
+        tracks={"a": ["AI Engineer", "agents", "LLM"], "m": ["ML Engineer"]},
+        projects={"x": dict(terms=["Spark"], source="other"), "y": dict(terms=["model"], source="selected")},
+        track_projects={"a": ["x"], "m": ["y"]},
+    )
+    job = dict(title="ML Engineer", description="AI Engineer agents LLM Spark model")
+    evidence = match(lib, job)
+    assert evidence["track"] == "m"
+    assert evidence["order"] == ["y"]
+    assert evidence["matches"] == {"y": ["model"]}
+    assert evidence["missing"] == ["Spark"]
+    assert evidence["sources"] == {"y": "selected"}
+    for title in ["AI Engineer / ML Engineer", "other"]:
+        with pytest.raises(ValueError):
+            match(lib, dict(title=title, description="Spark"))
+    for ids in [[], ["missing"], ["y", "y"], "y", [None]]:
+        lib["track_projects"]["m"] = ids
+        with pytest.raises(ValueError):
+            match(lib, job)
+
+    with pytest.raises(ValueError):
+        match(dict(lib, track_projects={"a": ["x"], "m": ["y", "x"]}), job)
+    lib["track_projects"]["m"] = ["y"]
+    with pytest.raises(ValueError):
+        match(lib, dict(title="Director of AI", description="Engineer scalable tools"))
+    lib["projects"]["y"]["track"] = "a"
+    with pytest.raises(ValueError):
+        match(lib, job)
