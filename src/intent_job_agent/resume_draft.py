@@ -36,7 +36,7 @@ def archive_parent(state, post, job):
     key = hashlib.sha256(post.encode()).hexdigest()[:16]
     root = state / "drafts"
     parent = root / (label + "-" + key)
-    if not parent.resolve().is_relative_to(state.resolve()) or parent.is_symlink() or root.is_symlink():
+    if parent.resolve() != state.resolve() / "drafts" / parent.name or parent.is_symlink() or root.is_symlink():
         raise ValueError("Unexpected archive path")
     return parent
 
@@ -85,7 +85,7 @@ def download(state, payload, digest, secret):
         raise ValueError("Unexpected archive")
     for filename, expected in [("job.json", json.dumps(job, ensure_ascii=False, indent=2)), ("resume.tex", text)]:
         item = path.with_name(filename)
-        if item.is_symlink() or item.read_text(encoding="utf8") != expected:
+        if item.is_symlink() or item.read_bytes() != expected.encode():
             raise ValueError("Archive changed")
     pdf = path.read_bytes()
     if hashlib.sha256(pdf).hexdigest() != checksum or packet(state, post, version) != job:
@@ -126,7 +126,7 @@ def generate(state, post, version, digest, secret):
             constraints=["preserve_layout", "no_new_claims", "human_review", "no_submission"],
         )
         for filename, content in (("job.json", job), ("handoff.json", handoff)):
-            (bundle / filename).write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf8")
+            (bundle / filename).write_bytes(json.dumps(content, ensure_ascii=False, indent=2).encode())
         bundle.rename(target)
     checksum = hashlib.sha256(pdf).hexdigest()
     mac = signature(secret, post, version, job, digest, target.name, checksum)

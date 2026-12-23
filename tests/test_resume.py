@@ -33,7 +33,8 @@ def test_material_change(tmp_path):
         verified(tmp_path, entry)
 
 
-def test_archive(tmp_path, monkeypatch):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_archive(tmp_path, monkeypatch, newline):
     import hashlib
     import json
 
@@ -43,14 +44,14 @@ def test_archive(tmp_path, monkeypatch):
     folder.mkdir()
 
     def item(name, text):
-        (folder / name).write_text(text, encoding="utf8")
+        (folder / name).write_bytes(text.encode())
         return dict(file=name, sha256=hashlib.sha256(text.encode()).hexdigest())
 
     lib = dict(
         tracks={"ai": ["ML Engineer"]},
         summaries={"ai": "Reviewed"},
         projects={"model": dict(source="demo", terms=["Python"], track="ai", **item("a.tex", "MODEL"))},
-        templates={"ai": item("t.tex", "@@SUMMARY@@ @@PROJECTS@@")},
+        templates={"ai": item("t.tex", "@@SUMMARY@@" + newline + "@@PROJECTS@@")},
     )
     digest = item("library.json", json.dumps(lib))["sha256"]
     job = dict(
@@ -66,7 +67,7 @@ def test_archive(tmp_path, monkeypatch):
     key = b"server secret"
 
     def compile_test(path):
-        assert (path / "resume.tex").read_text() == "Reviewed MODEL"
+        assert (path / "resume.tex").read_bytes() == ("Reviewed" + newline + "MODEL").encode()
         (path / "resume.pdf").write_bytes(b"synthetic")
 
     monkeypatch.setattr(draft, "compile_pdf", compile_test)
@@ -130,3 +131,19 @@ def test_title_evidence_precedes_generic_body_terms():
         },
     }
     assert match(library, dict(title="Machine Learning Engineer", description="Python and SQL"))["order"][0] == "model"
+
+
+def test_redirected_archive(tmp_path, monkeypatch):
+    from intent_job_agent.resume_draft import archive_parent
+
+    archive = archive_parent(tmp_path, "post", {})
+    resolve = type(archive).resolve
+
+    def redirected(path):
+        if path == archive:
+            return resolve(tmp_path) / "other" / path.name
+        return resolve(path)
+
+    monkeypatch.setattr(type(archive), "resolve", redirected)
+    with pytest.raises(ValueError):
+        archive_parent(tmp_path, "post", {})

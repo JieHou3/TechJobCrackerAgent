@@ -550,7 +550,7 @@ def test_review_attachment_http(pilot, monkeypatch):
     lib = dict(
         tracks={"demo": ["description"]},
         summaries={"demo": "Synthetic"},
-        templates={"demo": item("t.tex", "@@SUMMARY@@ @@PROJECTS@@")},
+        templates={"demo": item("t.tex", "@@SUMMARY@@\r\n@@PROJECTS@@")},
         projects={"p": dict(source="test", terms=["description"], **item("p.tex", "Synthetic"))},
     )
     digest = item("library.json", json.dumps(lib))["sha256"]
@@ -583,9 +583,25 @@ def test_review_attachment_http(pilot, monkeypatch):
                 assert "pdf" not in draft
                 attachment = dict(**ids, ticket=draft["ticket"])
                 assert client.post("/attachment", json=attachment).status_code == 200
-                seq = change("later", seq)
-                assert client.post("/attachment", json=attachment).status_code == 409
-                change("prepare", seq)
-                assert client.post("/attachment", json=attachment).status_code == 409
+                from playwright.sync_api import sync_playwright
+
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch()
+                    page = browser.new_page()
+                    page.set_default_timeout(6000)
+                    page.goto(url)
+                    page.select_option("#queue", "prepare")
+                    page.get_by_text("生成定制简历", exact=False).click()
+                    button = page.get_by_text("复核并下载待审 PDF", exact=False)
+                    with page.expect_download() as pending:
+                        button.click()
+                    assert pending.value.path().read_bytes() == b"synthetic"
+                    seq = change("later", seq)
+                    assert client.post("/attachment", json=attachment).status_code == 409
+                    change("prepare", seq)
+                    assert client.post("/attachment", json=attachment).status_code == 409
+                    button.click()
+                    page.get_by_text("附件复核失败", exact=False).first.wait_for()
+                    browser.close()
         finally:
             http.shutdown()
