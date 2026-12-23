@@ -49,6 +49,7 @@ def scenario(tmp_path):
             tags=[],
             url="https://jobs.example.com/careers?gh_jid=12",
             title="SYNTHETIC Engineer",
+            company="Synthetic",
         )
         box.store.add_job(job)
         yield box, job, response, calls
@@ -123,3 +124,110 @@ def test_unverified_job_ids_cannot_trigger_requests(scenario):
         with pytest.raises(InvariantError):
             box.prepare_application_review(job.id)
     assert calls == []
+
+
+def test_workbench_cache_is_current_read_only_and_post_specific(scenario, tmp_path):
+    import json
+
+    from intent_job_agent.application_review import cached_summary
+
+    box, job, response, calls = scenario
+    path = tmp_path / "agent.sqlite"
+    absent = tmp_path / "absent.sqlite"
+    with pytest.raises(ValueError):
+        cached_summary(absent, job)
+    assert not absent.exists()
+    with pytest.raises(ValueError):
+        cached_summary(path, job)
+    response["form"]["ai_disclaimer"] = "Synthetic notice"
+    box.prepare_application_review(job.id)
+    box.revise_application_review(job.id, 1, "questions.1", "ready_for_manual_entry", 0)
+    box.revise_application_review(job.id, 1, "questions.2", "skip_optional", 0)
+    before = path.read_bytes()
+    view = cached_summary(path, job)
+    assert view["pending_required"] == 0
+    assert view["questions"][1]["disposition"] == "skip_optional"
+    assert view["notices"] == {"ai_disclaimer": "Synthetic notice"}
+    assert path.read_bytes() == before
+    assert len(calls) == 1
+    box.revise_application_review(job.id, 1, "questions.1", "needs_review", 1)
+    assert cached_summary(path, job)["pending_required"] == 1
+    response["form"]["questions"][0]["label"] = "Updated"
+    box.prepare_application_review(job.id, refresh=True)
+    current = cached_summary(path, job)
+    assert current["version"] == 2 and current["questions"][0]["label"] == "Updated"
+    assert current["questions"][1]["disposition"] == "needs_review"
+    for change in (
+        {"board": "other"},
+        {"id": stable_job_id("greenhouse", "acme:13")},
+        {"source": "lever"},
+        {"company": "Other"},
+        {"title": "Other"},
+        {"url": job.url + "&extra=1"},
+    ):
+        with pytest.raises(ValueError):
+            cached_summary(path, job.model_copy(update=change))
+    db = box.store.db
+    raw = db.execute("SELECT data FROM application_forms WHERE version=2").fetchone()[0]
+    items = json.loads(raw)["questions"]
+    for change in (
+        {"source_url": "wrong"},
+        {"job_id": "other"},
+        {"questions": [{}]},
+        {"questions": items[1:]},
+        {"questions": [dict(items[0], key="questions.1.1")]},
+        {"questions": [dict(items[0], label=chr(0xD800))]},
+    ):
+        with db:
+            db.execute("UPDATE application_forms SET data=? WHERE version=2", (json.dumps(json.loads(raw) | change),))
+        with pytest.raises(ValueError):
+            cached_summary(path, job)
+    assert len(calls) == 2
+    with db:
+        db.execute("ALTER TABLE application_forms RENAME COLUMN data TO old_data")
+    with pytest.raises(InvariantError):
+        cached_summary(path, job)
+
+
+@pytest.mark.parametrize(
+    "url,attribute",
+    [
+        ("https://jobs.example.org/?gh_jid=99", "12"),
+        ("https://jobs.example.org/?gh_jid=12", "99"),
+        ("https://jobs.example.org/?gh_jid=12&gh_jid=99", "12"),
+        ("https://job-boards.greenhouse.io/acme/jobs/99", "12"),
+        ("https://boards.greenhouse.io/other/jobs/12", "12"),
+    ],
+)
+def test_conflicting_identifiers_block_cached_check(scenario, tmp_path, url, attribute):
+    from intent_job_agent.application_review import cached_summary
+
+    box, job, _, _ = scenario
+    job = job.model_copy(update=dict(url=url, attributes={"greenhouse_post_id": attribute}))
+    box.store.add_job(job)
+    box.prepare_application_review(job.id)
+    with pytest.raises(InvariantError):
+        cached_summary(tmp_path / "agent.sqlite", job)
+
+
+def test_cached_display_limits_metadata(scenario, tmp_path):
+    import json
+
+    from intent_job_agent.application_review import cached_summary
+
+    box, job, response, _ = scenario
+    q = response["form"]["questions"][0]
+    q["fields"][0]["values"][0]["answer"] = "PRIVATE_SENTINEL"
+    response["form"]["data_compliance"] = [{"requires_retention_consent": True, "email": "PRIVATE_SENTINEL"}]
+    response["form"]["compliance"] = [dict(q, answer="PRIVATE_SENTINEL")]
+    box.prepare_application_review(job.id)
+    db = box.store.db
+    with db:
+        db.execute(
+            "UPDATE application_forms SET data=json_set(data,'$.employer_notices.private_answer','PRIVATE_SENTINEL')"
+        )
+    view = cached_summary(tmp_path / "agent.sqlite", job)
+    assert "PRIVATE_SENTINEL" not in json.dumps(view)
+    assert view["notices"]["data_compliance"] == [{"requires_retention_consent": True}]
+    assert view["omitted"]
+    assert view["questions"][0]["fields"][0]["values"] == [{"label": "No", "value": 0}]

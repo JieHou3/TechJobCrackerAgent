@@ -529,7 +529,8 @@ def test_no_us_signal_does_not_alert(location):
         assert screen(role.model_copy(update={"location": place}), EligibilityFacts())[0] == "review"
 
 
-def test_review_attachment_http(pilot, monkeypatch):
+@pytest.mark.parametrize("with_cache", [False, True])
+def test_review_attachment_http(pilot, monkeypatch, with_cache):
     import hashlib
     import threading
 
@@ -538,6 +539,38 @@ def test_review_attachment_http(pilot, monkeypatch):
     from intent_job_agent import resume_draft
     from intent_job_agent.workbench_web import server
 
+    cache = None
+    if with_cache:
+        from intent_job_agent import application_review
+        from intent_job_agent.discovery import stable_job_id
+        from intent_job_agent.domain import Job
+        from intent_job_agent.store import Store
+
+        from .conftest import settings
+
+        cache = pilot[0].with_name("agent.sqlite")
+        post = stable_job_id("greenhouse", "x:12")
+        with closing(sqlite3.connect(pilot[0])) as db, db:
+            observe(db, post, 2)
+            data = json.loads(db.execute("SELECT data FROM job_versions WHERE post_id=?", (post,)).fetchone()[0])
+            job = Job(**(data | dict(source="greenhouse", url="https://jobs.example.org/x/12", tags=[])))
+            db.execute("UPDATE job_versions SET data=? WHERE post_id=?", (job.model_dump_json(), post))
+            db.execute("UPDATE job_observations SET url=?,job_id='group' WHERE post_id=?", (job.url, post))
+            db.execute("UPDATE discovery_sources SET provider='greenhouse' WHERE scope=?", (post,))
+        form = dict(
+            id=12,
+            questions=[
+                dict(
+                    label="<img> Synthetic question",
+                    required=True,
+                    fields=[dict(name="demo", type="select", values=[dict(label="Choice A")])],
+                )
+            ],
+        )
+        store = Store(cache, settings())
+        with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=form))) as mock:
+            application_review.prepare(store, job, mock, 2, False)
+        store.db.close()
     wb.sync(*pilot)
     state = pilot[1]
     folder = state / "resume"
@@ -555,7 +588,7 @@ def test_review_attachment_http(pilot, monkeypatch):
     )
     digest = item("library.json", json.dumps(lib))["sha256"]
     monkeypatch.setattr(resume_draft, "compile_pdf", lambda path: (path / "resume.pdf").write_bytes(b"synthetic"))
-    with server(state, review=True, resume_digest=digest) as http:
+    with server(state, review=True, resume_digest=digest, application_cache=cache) as http:
         threading.Thread(target=http.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{http.server_port}"
         try:
@@ -563,6 +596,9 @@ def test_review_attachment_http(pilot, monkeypatch):
                 feed = client.get("/feed").json()
                 card = feed["cards"][0]
                 ids = dict(post=card["post"], version=card["version"])
+                if with_cache:
+                    assert card["post"] == post
+                assert client.post("/application-check", json=ids).status_code == 403
                 assert client.post("/attachment", json=ids).status_code == 403
                 client.headers.update({"X-Inbox": feed["token"], "Origin": url})
 
@@ -583,6 +619,30 @@ def test_review_attachment_http(pilot, monkeypatch):
                 assert "pdf" not in draft
                 attachment = dict(**ids, ticket=draft["ticket"])
                 assert client.post("/attachment", json=attachment).status_code == 200
+                check = client.post("/application-check", json=attachment)
+                if with_cache:
+                    assert check.status_code == 200
+                    assert check.json()["pending_required"] == 1 and "pdf" not in check.json()
+                    assert client.post("/application-check", json=attachment | {"path": "x"}).status_code == 409
+                    from pathlib import Path
+
+                    pdf = Path(draft["archive"]) / "resume.pdf"
+                    pdf.write_bytes(b"other")
+                    assert client.post("/application-check", json=attachment).status_code == 409
+                    pdf.write_bytes(b"synthetic")
+                    original = application_review.cached_summary
+
+                    def replaced(*args):
+                        result = original(*args)
+                        pdf.write_bytes(b"changed during read")
+                        return result
+
+                    with monkeypatch.context() as changes:
+                        changes.setattr(application_review, "cached_summary", replaced)
+                        assert client.post("/application-check", json=attachment).status_code == 409
+                    pdf.write_bytes(b"synthetic")
+                else:
+                    assert check.status_code == 403
                 from playwright.sync_api import sync_playwright
 
                 with sync_playwright() as pw:
@@ -596,10 +656,21 @@ def test_review_attachment_http(pilot, monkeypatch):
                     with page.expect_download() as pending:
                         button.click()
                     assert pending.value.path().read_bytes() == b"synthetic"
+                    if with_cache:
+                        review = page.get_by_text("核对本机申请题与附件")
+                        review.click()
+                        page.get_by_text("<img> Synthetic question", exact=False).click()
+                        page.get_by_text("Choice A", exact=False).wait_for()
+                        assert not page.locator("img").count()
                     seq = change("later", seq)
                     assert client.post("/attachment", json=attachment).status_code == 409
                     change("prepare", seq)
                     assert client.post("/attachment", json=attachment).status_code == 409
+                    if with_cache:
+                        assert client.post("/application-check", json=attachment).status_code == 409
+                        review.click()
+                        page.get_by_text("无法联合核对", exact=False).wait_for()
+                        assert not page.get_by_text("<img> Synthetic question", exact=False).count()
                     button.click()
                     page.get_by_text("附件复核失败", exact=False).first.wait_for()
                     browser.close()

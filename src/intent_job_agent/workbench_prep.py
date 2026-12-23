@@ -45,6 +45,31 @@ def packet(state, post, version):
         return json.loads(row["body"]) | {"review_seq": action["seq"]}
 
 
+def application_check(state, payload, digest, secret, cache):
+    from .application_review import cached_summary
+    from .domain import Job
+    from .resume_draft import verified_attachment
+
+    prepared, _ = verified_attachment(state, payload, digest, secret)
+    with closing(private(state)) as db:
+        row = db.execute(
+            "SELECT data,url FROM cards WHERE post=? AND version=?", (prepared["post"], prepared["version"])
+        ).fetchone()
+    if not row:
+        raise ValueError("Missing card")
+    job = Job.model_validate_json(row["data"])
+    if (
+        job.id != prepared["post"]
+        or row["url"] != prepared["url"]
+        or any(getattr(job, key) != prepared[key] for key in ("url", "company", "title"))
+    ):
+        raise ValueError("Posting changed")
+    summary = cached_summary(cache, job)
+    if verified_attachment(state, payload, digest, secret)[0] != prepared:
+        raise ValueError("Preparation changed")
+    return summary | {"draft": payload["ticket"].split(".")[0]}
+
+
 def compare(rows, limit=20):
     # Stable sort preserves newest first within each evidence tier.
     a = rows[:limit]

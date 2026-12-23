@@ -3,3 +3,7 @@
 1. The fork adds public Greenhouse question preparation as the first Codex application workflow. The existing application executor and isolated résumé evaluator launch Claude. Direct access to the employer's public form schema provides an independently testable review step.
 2. Save employer-provided form versions and the applicant's explicit review dispositions independently. This permits auditing corrections without storing personal answers in the job database. Use the existing site guard for requests and keep all writes outside scheduled tools.
 3. Use the Windows process creation time for board-import lifecycle checks. The standard board importer must be usable on the same Windows checkout as the review tools. Avoid signals and process-tree control for identity queries.
+
+4. P5b keeps the application cache opt-in and read-only. Discovery can group multiple postings, so use the provider posting ID and current card metadata instead of a grouped job ID or title match. Reuse the attachment verifier to bind each on-demand view to one preparation revision. Keep an independent PDF download for other providers and missing caches.
+
+5. P5b treats conflicting provider identifiers as ambiguous even when one matches. A form can carry additional provider metadata. Project known display fields and flag omitted details so an unrecognized property cannot silently become a displayed answer.

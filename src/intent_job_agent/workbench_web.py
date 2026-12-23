@@ -160,7 +160,7 @@ def monitor(source):
     return dict(slots=timeline(datetime.now(UTC), policy, ticks), latest=ticks[0][0] if ticks else None, runs=runs)
 
 
-def server(state, port=0, *, review=False, source=None, status=None, resume_digest=None):
+def server(state, port=0, *, review=False, source=None, status=None, resume_digest=None, application_cache=None):
     token = secrets.token_urlsafe(32) if review else None
 
     draft_secret = secrets.token_bytes(32)
@@ -194,8 +194,9 @@ def server(state, port=0, *, review=False, source=None, status=None, resume_dige
             if (
                 not token
                 or not self.allowed()
-                or self.path not in ("/review", "/draft", "/attachment")
-                or (self.path in ("/draft", "/attachment") and not resume_digest)
+                or self.path not in ("/review", "/draft", "/attachment", "/application-check")
+                or (self.path != "/review" and not resume_digest)
+                or (self.path == "/application-check" and application_cache is None)
                 or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
                 or self.headers.get("X-Inbox") != token
                 or self.headers.get("Content-Type") != "application/json"
@@ -206,7 +207,14 @@ def server(state, port=0, *, review=False, source=None, status=None, resume_dige
                 if not 0 < size <= 16384:
                     raise ValueError
                 payload = json.loads(self.rfile.read(size))
-                if self.path == "/attachment":
+                if self.path == "/application-check":
+                    from .workbench_prep import application_check
+
+                    try:
+                        result = application_check(state, payload, resume_digest, draft_secret, application_cache)
+                    except (KeyError, TypeError):
+                        return self.reply(None, code=409)
+                elif self.path == "/attachment":
                     from .resume_draft import download
 
                     result = download(state, payload, resume_digest, draft_secret)
@@ -275,7 +283,13 @@ def server(state, port=0, *, review=False, source=None, status=None, resume_dige
             if path == "/feed":
                 try:
                     return self.reply(
-                        snapshot(state) | dict(token=token, live=bool(source), drafts=bool(resume_digest and token))
+                        snapshot(state)
+                        | dict(
+                            token=token,
+                            live=bool(source),
+                            drafts=bool(resume_digest and token),
+                            application_cache=bool(token and resume_digest and application_cache),
+                        )
                     )
                 except (OSError, sqlite3.Error, TypeError, ValueError):
                     return self.reply(None, code=503)
@@ -294,6 +308,9 @@ def main():
     parser.add_argument("--source", type=Path)
     parser.add_argument("--open", action="store_true")
     parser.add_argument("--resume-library-sha256")
+    parser.add_argument(
+        "--application-cache", type=Path, help="Read saved Greenhouse questions from a local agent SQLite file"
+    )
     args = parser.parse_args()
     stop = threading.Event()
     if args.source:
@@ -313,6 +330,7 @@ def main():
     with server(
         args.state,
         resume_digest=args.resume_library_sha256,
+        application_cache=args.application_cache,
         review=args.review,
         source=args.source,
         status=status if args.source else None,

@@ -114,6 +114,7 @@ def test_archive(tmp_path, monkeypatch, newline):
     pdf = Path(result["archive"]) / "resume.pdf"
     for changed in [
         pdf.with_name("job.json"),
+        pdf.with_name("handoff.json"),
         pdf.with_name("resume.tex"),
         folder / "a.tex",
         folder / "t.tex",

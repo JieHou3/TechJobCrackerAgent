@@ -70,7 +70,24 @@ def render(state, job, digest):
     return library, info, text
 
 
-def download(state, payload, digest, secret):
+def _handoff(library, info, digest):
+    track = info["track"]
+    grouped = "track_projects" in library
+    return dict(
+        schema=1,
+        review_required=True,
+        library_sha256=digest,
+        source=track if grouped else library.get("origin"),
+        references=list(info["sources"].values()) if grouped else library.get("additional_sources", []),
+        match=info,
+        job="job.json",
+        draft="resume.tex",
+        pdf="resume.pdf",
+        constraints=["preserve_layout", "no_new_claims", "human_review", "no_submission"],
+    )
+
+
+def verified_attachment(state, payload, digest, secret):
     if (
         not isinstance(payload, dict)
         or set(payload) != {"post", "version", "ticket"}
@@ -85,18 +102,27 @@ def download(state, payload, digest, secret):
     job = packet(state, post, version)
     if not job or not hmac.compare_digest(signature(secret, post, version, job, digest, name, checksum), mac):
         raise ValueError("Refresh review")
-    _, _, text = render(state, job, digest)
+    library, info, text = render(state, job, digest)
     parent = archive_parent(state, post, job)
     path = parent / name / "resume.pdf"
     if path.resolve() != parent.resolve() / name / "resume.pdf" or path.is_symlink() or path.parent.is_symlink():
         raise ValueError("Unexpected archive")
-    for filename, expected in [("job.json", json.dumps(job, ensure_ascii=False, indent=2)), ("resume.tex", text)]:
+    for filename, expected in [
+        ("job.json", json.dumps(job, ensure_ascii=False, indent=2)),
+        ("handoff.json", json.dumps(_handoff(library, info, digest), ensure_ascii=False, indent=2)),
+        ("resume.tex", text),
+    ]:
         item = path.with_name(filename)
         if item.is_symlink() or item.read_bytes() != expected.encode():
             raise ValueError("Archive changed")
     pdf = path.read_bytes()
     if hashlib.sha256(pdf).hexdigest() != checksum or packet(state, post, version) != job:
         raise ValueError("Draft changed")
+    return job, pdf
+
+
+def download(state, payload, digest, secret):
+    _, pdf = verified_attachment(state, payload, digest, secret)
     return dict(pdf=base64.b64encode(pdf).decode("ascii"))
 
 
@@ -120,19 +146,7 @@ def generate(state, post, version, digest, secret):
         bundle.mkdir()
         for name in ("resume.tex", "resume.pdf"):
             (tmp / name).rename(bundle / name)
-        grouped = "track_projects" in library
-        handoff = dict(
-            schema=1,
-            review_required=True,
-            library_sha256=digest,
-            source=track if grouped else library.get("origin"),
-            references=list(info["sources"].values()) if grouped else library.get("additional_sources", []),
-            match=info,
-            job="job.json",
-            draft="resume.tex",
-            pdf="resume.pdf",
-            constraints=["preserve_layout", "no_new_claims", "human_review", "no_submission"],
-        )
+        handoff = _handoff(library, info, digest)
         for filename, content in (("job.json", job), ("handoff.json", handoff)):
             (bundle / filename).write_bytes(json.dumps(content, ensure_ascii=False, indent=2).encode())
         bundle.rename(target)

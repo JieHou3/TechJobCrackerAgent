@@ -17,6 +17,48 @@ function accumulate(){
 document.addEventListener("visibilitychange",accumulate);
 window.addEventListener("blur",accumulate);
 window.addEventListener("focus",accumulate);
+function applicationCheck(panel,r,ticket){
+  if(r.source!=="greenhouse"||!feed.application_cache){
+    panel.append(node("p",r.source==="greenhouse"?"未配置本机申请题缓存，请手动核对。":"此来源请手动核对申请题。"));
+    return
+  }
+  const check=node("button","核对本机申请题与附件");
+  const report=node("div","");
+  report.setAttribute("aria-live","polite");
+  const labels={needs_review:"待本人核对",ready_for_manual_entry:"已标记可手填",skip_optional:"已跳过选填"};
+  check.onclick=async()=>{
+    check.disabled=true;
+    report.textContent="正在核对当前附件和已保存的申请题…";
+    try{
+      const response=await fetch("/application-check",{method:"POST",
+        headers:{"Content-Type":"application/json","X-Inbox":feed.token},
+        body:JSON.stringify({post:r.post,version:r.version,ticket})});
+      if(!response.ok)throw Error();
+      const view=await response.json();
+      if(!check.isConnected)return;
+      report.replaceChildren(node("p","本机题目版本 "+view.version+" · "+fmt(view.saved_at)+" · 必填待核 "+view.pending_required),
+        node("small","已核对归档 "+view.draft+" · "+view.source_url),
+        node("p","仅显示本机快照。请本人核对官网最新题目、声明和 PDF，手动填写并提交。"));
+      if(view.omitted)report.append(node("p","部分附加字段未显示，请本人核对官网原文。"));
+      for(const q of view.questions){
+        const block=node("details","");
+        block.append(node("summary",q.key+" · "+(q.required?"必填":"选填")+" · "+labels[q.disposition]+" · "+q.label));
+        for(const field of q.fields){
+          block.append(node("p",field.name+" · "+field.type));
+          for(const choice of field.values||[])block.append(node("p",String(choice?.label??choice?.value??JSON.stringify(choice))))
+        }
+        report.append(block)
+      }
+      if(Object.keys(view.notices).length){
+        const notices=node("details","");
+        notices.append(node("summary","雇主声明与其他资料"),node("pre",JSON.stringify(view.notices,null,2)));
+        report.append(notices)
+      }
+    }catch{report.textContent="无法联合核对。请检查本机题库、岗位与附件版本，必要时刷新并重新生成。"}
+    finally{check.disabled=false}
+  };
+  panel.append(check,report)
+}
 function reviews(panel,r,d){
   visible=0;start=0;accumulate();
   const log=node("details","");log.append(node("summary","审阅历史 · "+d.history.length));
@@ -69,6 +111,7 @@ function reviews(panel,r,d){
               node("p","项目词命中 · "+([...new Set(Object.values(d.matches).flat())].join(", ")||"仅方向匹配")),
               node("p","待核词（未作为新经历添加） · "+(d.missing.join(", ")||"无词表缺口")),
               node("small","需本人复核 · "+d.archive));
+            applicationCheck(result,r,d.ticket);
           }catch{result.textContent="未生成。请核对岗位版本、底稿方向是否明确、匹配证据及单页编译。"}
           finally{make.disabled=false}
         };
