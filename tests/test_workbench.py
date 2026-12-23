@@ -527,3 +527,65 @@ def test_no_us_signal_does_not_alert(location):
     assert screen(role, EligibilityFacts())[0] == "location_review"
     for place in ["Chicago, IL", "Mountain View, California", "Washington, D.C.", "USA"]:
         assert screen(role.model_copy(update={"location": place}), EligibilityFacts())[0] == "review"
+
+
+def test_review_attachment_http(pilot, monkeypatch):
+    import hashlib
+    import threading
+
+    import httpx
+
+    from intent_job_agent import resume_draft
+    from intent_job_agent.workbench_web import server
+
+    wb.sync(*pilot)
+    state = pilot[1]
+    folder = state / "resume"
+    folder.mkdir()
+
+    def item(name, text):
+        (folder / name).write_bytes(text.encode())
+        return dict(file=name, sha256=hashlib.sha256(text.encode()).hexdigest())
+
+    lib = dict(
+        tracks={"demo": ["description"]},
+        summaries={"demo": "Synthetic"},
+        templates={"demo": item("t.tex", "@@SUMMARY@@ @@PROJECTS@@")},
+        projects={"p": dict(source="test", terms=["description"], **item("p.tex", "Synthetic"))},
+    )
+    digest = item("library.json", json.dumps(lib))["sha256"]
+    monkeypatch.setattr(resume_draft, "compile_pdf", lambda path: (path / "resume.pdf").write_bytes(b"synthetic"))
+    with server(state, review=True, resume_digest=digest) as http:
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{http.server_port}"
+        try:
+            with httpx.Client(base_url=url, trust_env=False) as client:
+                feed = client.get("/feed").json()
+                card = feed["cards"][0]
+                ids = dict(post=card["post"], version=card["version"])
+                assert client.post("/attachment", json=ids).status_code == 403
+                client.headers.update({"X-Inbox": feed["token"], "Origin": url})
+
+                def change(action, expected):
+                    req = dict(
+                        **ids,
+                        action=action,
+                        expected=expected,
+                        priority="normal",
+                        note="",
+                        refs=[],
+                        stamp=card["stamp"],
+                    )
+                    return client.post("/review", json=req).raise_for_status().json()["seq"]
+
+                seq = change("prepare", 0)
+                draft = client.post("/draft", json=ids).raise_for_status().json()
+                assert "pdf" not in draft
+                attachment = dict(**ids, ticket=draft["ticket"])
+                assert client.post("/attachment", json=attachment).status_code == 200
+                seq = change("later", seq)
+                assert client.post("/attachment", json=attachment).status_code == 409
+                change("prepare", seq)
+                assert client.post("/attachment", json=attachment).status_code == 409
+        finally:
+            http.shutdown()

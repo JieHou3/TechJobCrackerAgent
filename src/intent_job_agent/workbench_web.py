@@ -163,6 +163,8 @@ def monitor(source):
 def server(state, port=0, *, review=False, source=None, status=None, resume_digest=None):
     token = secrets.token_urlsafe(32) if review else None
 
+    draft_secret = secrets.token_bytes(32)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -192,8 +194,8 @@ def server(state, port=0, *, review=False, source=None, status=None, resume_dige
             if (
                 not token
                 or not self.allowed()
-                or self.path not in ("/review", "/draft")
-                or (self.path == "/draft" and not resume_digest)
+                or self.path not in ("/review", "/draft", "/attachment")
+                or (self.path in ("/draft", "/attachment") and not resume_digest)
                 or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
                 or self.headers.get("X-Inbox") != token
                 or self.headers.get("Content-Type") != "application/json"
@@ -204,7 +206,11 @@ def server(state, port=0, *, review=False, source=None, status=None, resume_dige
                 if not 0 < size <= 16384:
                     raise ValueError
                 payload = json.loads(self.rfile.read(size))
-                if self.path == "/draft":
+                if self.path == "/attachment":
+                    from .resume_draft import download
+
+                    result = download(state, payload, resume_digest, draft_secret)
+                elif self.path == "/draft":
                     import subprocess
 
                     from .resume_draft import generate
@@ -216,7 +222,7 @@ def server(state, port=0, *, review=False, source=None, status=None, resume_dige
                     ):
                         raise ValueError
                     try:
-                        result = generate(state, payload["post"], payload["version"], resume_digest)
+                        result = generate(state, payload["post"], payload["version"], resume_digest, draft_secret)
                     except (KeyError, TypeError, subprocess.TimeoutExpired):
                         return self.reply(None, code=409)
                 else:

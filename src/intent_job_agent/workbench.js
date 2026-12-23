@@ -49,8 +49,22 @@ function reviews(panel,r,d){
               body:JSON.stringify({post:r.post,version:r.version})});
             if(!res.ok)throw Error();
             const d=await res.json();
-            const pdf=node("a","下载待审 PDF ↓");
-            pdf.href="data:application/pdf;base64,"+d.pdf;pdf.download="Resume-"+r.short+".pdf";
+            const pdf=node("button","复核并下载待审 PDF ↓");
+            pdf.onclick=async()=>{
+              pdf.disabled=true;
+              try{
+                const reply=await fetch("/attachment",{method:"POST",headers:{"Content-Type":"application/json","X-Inbox":feed.token},
+                  body:JSON.stringify({post:r.post,version:r.version,ticket:d.ticket})});
+                if(!reply.ok)throw Error();
+                const file=await reply.json();
+                if(!pdf.isConnected) return;
+                const link=node("a","");
+                link.href="data:application/pdf;base64,"+file.pdf;
+                link.download="Resume-"+r.short+"-"+d.ticket.split(".")[0]+".pdf";
+                link.click()
+              }catch{if(pdf.isConnected)result.textContent="附件复核失败，请刷新岗位并重新生成。"}
+              finally{pdf.disabled=false}
+            };
             result.replaceChildren(pdf,node("p","方向 · "+({ai:"AI / MLE",data:"数据工程",science:"工业数据科学"}[d.track]||d.track)),
               node("p","项目词命中 · "+([...new Set(Object.values(d.matches).flat())].join(", ")||"仅方向匹配")),
               node("p","待核词（未作为新经历添加） · "+(d.missing.join(", ")||"无词表缺口")),

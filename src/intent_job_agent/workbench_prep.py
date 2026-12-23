@@ -42,7 +42,7 @@ def packet(state, post, version):
                 validate_source(src, post, version, row["scope"], row["run"])
             except ValueError:
                 return None
-        return json.loads(row["body"])
+        return json.loads(row["body"]) | {"review_seq": action["seq"]}
 
 
 def compare(rows, limit=20):

@@ -54,9 +54,16 @@ def test_archive(tmp_path, monkeypatch):
     )
     digest = item("library.json", json.dumps(lib))["sha256"]
     job = dict(
-        company="../../Synthetic", post="a", version="v1", title="ML Engineer", description="Python Spark omit facts"
+        company="../../Synthetic",
+        post="a",
+        version="v1",
+        review_seq=1,
+        title="ML Engineer",
+        description="Python Spark omit facts",
     )
     monkeypatch.setattr(draft, "packet", lambda *args: job)
+
+    key = b"server secret"
 
     def compile_test(path):
         assert (path / "resume.tex").read_text() == "Reviewed MODEL"
@@ -64,15 +71,54 @@ def test_archive(tmp_path, monkeypatch):
 
     monkeypatch.setattr(draft, "compile_pdf", compile_test)
     with pytest.raises(ValueError):
-        draft.generate(tmp_path, "a", "v1", "wrong")
-    first = draft.generate(tmp_path, "a", "v1", digest)
-    second = draft.generate(tmp_path, "a", "v1", digest)
+        draft.generate(tmp_path, "a", "v1", "wrong", key)
+    first = draft.generate(tmp_path, "a", "v1", digest, key)
+    second = draft.generate(tmp_path, "a", "v1", digest, key)
     assert first["archive"] != second["archive"]
     assert first["missing"] == ["Spark"]
     assert len(list((tmp_path / "drafts").rglob("handoff.json"))) == 2
+    result = draft.generate(tmp_path, "a", "v1", digest, key)
+    assert "pdf" not in result
+    payload = dict(post="a", version="v1", ticket=result["ticket"])
+
+    def download():
+        return draft.download(tmp_path, payload, digest, key)
+
+    import base64
+    from pathlib import Path
+
+    assert base64.b64decode(download()["pdf"]) == b"synthetic"
+    for changes in [dict(post="other"), dict(version="v2"), dict(ticket="../outside"), dict(ticket=[])]:
+        with pytest.raises(ValueError):
+            draft.download(tmp_path, payload | changes, digest, key)
+    with pytest.raises(ValueError):
+        draft.download(tmp_path, payload, digest, b"other")
+    job["review_seq"] += 1
+    with pytest.raises(ValueError):
+        download()
+    job["review_seq"] -= 1
+    pdf = Path(result["archive"]) / "resume.pdf"
+    for changed in [
+        pdf.with_name("job.json"),
+        pdf.with_name("resume.tex"),
+        folder / "a.tex",
+        folder / "t.tex",
+        folder / "library.json",
+    ]:
+        original = changed.read_bytes()
+        changed.write_bytes(b"changed")
+        with pytest.raises(ValueError):
+            download()
+        changed.write_bytes(original)
+    pdf.write_bytes(b"replaced")
+    with pytest.raises(ValueError):
+        download()
+    pdf.write_bytes(b"synthetic")
     monkeypatch.setattr(draft, "packet", lambda *args: None)
     with pytest.raises(ValueError):
-        draft.generate(tmp_path, "a", "v1", digest)
+        download()
+    with pytest.raises(ValueError):
+        draft.generate(tmp_path, "a", "v1", digest, key)
 
 
 def test_title_evidence_precedes_generic_body_terms():

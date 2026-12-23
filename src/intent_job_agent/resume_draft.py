@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import hmac
 import json
 import re
 import shutil
@@ -30,10 +31,22 @@ def compile_pdf(path):
         raise ValueError("Check PDF layout or dependencies")
 
 
-def generate(state, post, version, digest):
-    job = packet(state, post, version)
-    if not job:
-        raise ValueError("Refresh review")
+def archive_parent(state, post, job):
+    label = re.sub("[^A-Za-z0-9]+", "-", job.get("company") or "").strip("-")[:36] or "job"
+    key = hashlib.sha256(post.encode()).hexdigest()[:16]
+    root = state / "drafts"
+    parent = root / (label + "-" + key)
+    if not parent.resolve().is_relative_to(state.resolve()) or parent.is_symlink() or root.is_symlink():
+        raise ValueError("Unexpected archive path")
+    return parent
+
+
+def signature(secret, post, version, job, digest, name, checksum):
+    fields = [post, version, job, digest, name, checksum]
+    return hmac.digest(secret, json.dumps(fields, sort_keys=True).encode(), "sha256").hex()
+
+
+def render(state, job, digest):
     directory = state / "resume"
     if directory.is_symlink():
         raise ValueError("Unexpected library")
@@ -47,12 +60,46 @@ def generate(state, post, version, digest):
     text = template.replace("@@SUMMARY@@", library["summaries"][track]).replace(
         "@@PROJECTS@@", "\n\\vspace{4pt}\n".join(blocks)
     )
-    label = re.sub("[^A-Za-z0-9]+", "-", job.get("company") or "").strip("-")[:36] or "job"
-    key = hashlib.sha256(post.encode()).hexdigest()[:16]
-    root = state / "drafts"
-    parent = root / (label + "-" + key)
-    if not parent.resolve().is_relative_to(state.resolve()) or parent.is_symlink() or root.is_symlink():
-        raise ValueError("Unexpected archive path")
+    return library, info, text
+
+
+def download(state, payload, digest, secret):
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != {"post", "version", "ticket"}
+        or not all(isinstance(v, str) for v in payload.values())
+    ):
+        raise ValueError("Invalid request")
+    post, version = payload["post"], payload["version"]
+    ticket = payload["ticket"]
+    if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{10}[.][a-f0-9]{64}[.][a-f0-9]{64}", ticket):
+        raise ValueError("Invalid ticket")
+    name, checksum, mac = ticket.split(".")
+    job = packet(state, post, version)
+    if not job or not hmac.compare_digest(signature(secret, post, version, job, digest, name, checksum), mac):
+        raise ValueError("Refresh review")
+    _, _, text = render(state, job, digest)
+    parent = archive_parent(state, post, job)
+    path = parent / name / "resume.pdf"
+    if path.resolve() != parent.resolve() / name / "resume.pdf" or path.is_symlink() or path.parent.is_symlink():
+        raise ValueError("Unexpected archive")
+    for filename, expected in [("job.json", json.dumps(job, ensure_ascii=False, indent=2)), ("resume.tex", text)]:
+        item = path.with_name(filename)
+        if item.is_symlink() or item.read_text(encoding="utf8") != expected:
+            raise ValueError("Archive changed")
+    pdf = path.read_bytes()
+    if hashlib.sha256(pdf).hexdigest() != checksum or packet(state, post, version) != job:
+        raise ValueError("Draft changed")
+    return dict(pdf=base64.b64encode(pdf).decode("ascii"))
+
+
+def generate(state, post, version, digest, secret):
+    job = packet(state, post, version)
+    if not job:
+        raise ValueError("Refresh review")
+    library, info, text = render(state, job, digest)
+    track = info["track"]
+    parent = archive_parent(state, post, job)
     parent.mkdir(parents=True, exist_ok=True)
     target = parent / (datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:10])
     with tempfile.TemporaryDirectory(dir=parent) as temporary:
@@ -81,10 +128,12 @@ def generate(state, post, version, digest):
         for filename, content in (("job.json", job), ("handoff.json", handoff)):
             (bundle / filename).write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf8")
         bundle.rename(target)
+    checksum = hashlib.sha256(pdf).hexdigest()
+    mac = signature(secret, post, version, job, digest, target.name, checksum)
     return dict(
         archive=str(target),
         track=track,
         missing=info["missing"],
         matches=info["matches"],
-        pdf=base64.b64encode(pdf).decode("ascii"),
+        ticket=f"{target.name}.{checksum}.{mac}",
     )
