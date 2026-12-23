@@ -24,3 +24,7 @@ topic_hosts:
   Amazon: amazon.jobs
   Meta: www.metacareers.com
   TikTok: lifeattiktok.com
+development:
+  interval_minutes: 3
+  expiry_minutes: 9
+  heartbeat_minutes: 25

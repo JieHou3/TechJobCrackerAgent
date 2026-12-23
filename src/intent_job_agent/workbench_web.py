@@ -160,7 +160,17 @@ def monitor(source):
     return dict(slots=timeline(datetime.now(UTC), policy, ticks), latest=ticks[0][0] if ticks else None, runs=runs)
 
 
-def server(state, port=0, *, review=False, source=None, status=None, resume_digest=None, application_cache=None):
+def server(
+    state,
+    port=0,
+    *,
+    review=False,
+    source=None,
+    status=None,
+    resume_digest=None,
+    application_cache=None,
+    development=None,
+):
     token = secrets.token_urlsafe(32) if review else None
 
     draft_secret = secrets.token_bytes(32)
@@ -243,6 +253,10 @@ def server(state, port=0, *, review=False, source=None, status=None, resume_dige
             if not self.allowed():
                 return self.reply(None, code=403)
             path, _, query = self.path.partition("?")
+            if path == "/development":
+                from .development import page
+
+                return self.reply(page(development), "text/html")
             if path in ("/", "/app.js"):
                 name, kind = ("workbench.html", "text/html") if path == "/" else ("workbench.js", "text/javascript")
                 return self.reply(Path(__file__).with_name(name).read_text(encoding="utf-8"), kind)
@@ -307,6 +321,7 @@ def main():
     parser.add_argument("--review", action="store_true")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--open", action="store_true")
+    parser.add_argument("--development", type=Path, help="Read-only local development snapshot")
     parser.add_argument("--resume-library-sha256")
     parser.add_argument(
         "--application-cache", type=Path, help="Read saved Greenhouse questions from a local agent SQLite file"
@@ -331,6 +346,7 @@ def main():
         args.state,
         resume_digest=args.resume_library_sha256,
         application_cache=args.application_cache,
+        development=args.development,
         review=args.review,
         source=args.source,
         status=status if args.source else None,
