@@ -564,7 +564,8 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                     label="<img> Synthetic question",
                     required=True,
                     fields=[dict(name="demo", type="select", values=[dict(label="Choice A")])],
-                )
+                ),
+                dict(label="Optional sample", required=False, fields=[dict(name="other", type="input_text")]),
             ],
         )
         store = Store(cache, settings())
@@ -624,6 +625,38 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                     assert check.status_code == 200
                     assert check.json()["pending_required"] == 1 and "pdf" not in check.json()
                     assert client.post("/application-check", json=attachment | {"path": "x"}).status_code == 409
+                    before = cache.read_bytes()
+                    view = check.json()
+                    key = view["questions"][0]["key"]
+                    flag = dict(**attachment, snapshot=view["snapshot"], question=key, expected=0, flag=True)
+                    endpoint = "/application-follow-up"
+                    for invalid in (
+                        {"expected": False},
+                        {"flag": 1},
+                        {"question": "fake"},
+                        {"snapshot": "stale"},
+                        {"answer": "yes"},
+                    ):
+                        assert client.post(endpoint, json=flag | invalid).status_code == 409
+                    read_count = 0
+                    original_summary = application_review.cached_summary
+
+                    def changed_during_check(*args):
+                        nonlocal read_count
+                        read_count += 1
+                        value = original_summary(*args)
+                        return value if read_count < 3 else value | dict(version=999)
+
+                    with monkeypatch.context() as changes:
+                        changes.setattr(application_review, "cached_summary", changed_during_check)
+                        assert client.post(endpoint, json=flag).status_code == 409
+                    assert client.post(endpoint, json=flag).status_code == 200
+                    assert client.post(endpoint, json=flag).status_code == 409
+                    assert client.post(endpoint, json=flag | dict(expected=1)).status_code == 409
+                    reopened = client.post("/application-check", json=attachment).json()
+                    assert reopened["pending_required"] == 1
+                    assert reopened["questions"][0]["follow_up"][-1]["flag"] is True
+                    assert cache.read_bytes() == before
                     from pathlib import Path
 
                     pdf = Path(draft["archive"]) / "resume.pdf"
@@ -662,12 +695,45 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                         page.get_by_text("<img> Synthetic question", exact=False).click()
                         page.get_by_text("Choice A", exact=False).wait_for()
                         assert not page.locator("img").count()
+                        page.get_by_text("只看跟进", exact=True).click()
+                        page.get_by_text("查看全部", exact=True).wait_for()
+                        assert not page.get_by_text("Optional sample", exact=False).count()
+                        page.get_by_text("<img> Synthetic question", exact=False).click()
+                        page.get_by_text("取消跟进", exact=True).click()
+                        page.get_by_text("本人跟进 0", exact=False).first.wait_for()
+                        page.get_by_text("暂无跟进项", exact=True).wait_for()
+                        assert not page.get_by_text("<img> Synthetic question", exact=False).is_visible()
+                        latest = client.post("/application-check", json=attachment).json()
+                        assert [e["flag"] for e in latest["questions"][0]["follow_up"]] == [True, False]
+                        assert latest["pending_required"] == 1 and cache.read_bytes() == before
+                        marker = flag | dict(expected=2)
+                        fresh = client.post("/draft", json=ids).json()
+                        again = client.post("/application-check", json=attachment | dict(ticket=fresh["ticket"])).json()
+                        assert len(again["questions"][0]["follow_up"]) == 2
+                        store = Store(cache, settings())
+                        try:
+                            application_review.revise(store, job.id, 1, key, "ready_for_manual_entry", 0)
+                            assert client.post(endpoint, json=marker).status_code == 409
+                            updated = client.post("/application-check", json=attachment).json()
+                            assert updated["questions"][0]["follow_up"] == []
+                            marker.update(snapshot=updated["snapshot"], expected=0)
+                            form["questions"][0]["label"] = "New question"
+                            with httpx.Client(
+                                transport=httpx.MockTransport(lambda _: httpx.Response(200, json=form))
+                            ) as mock:
+                                application_review.prepare(store, job, mock, 2, True)
+                            assert client.post(endpoint, json=marker).status_code == 409
+                            current = client.post("/application-check", json=attachment).json()
+                            assert current["version"] == 2 and current["questions"][0]["follow_up"] == []
+                        finally:
+                            store.db.close()
                     seq = change("later", seq)
                     assert client.post("/attachment", json=attachment).status_code == 409
                     change("prepare", seq)
                     assert client.post("/attachment", json=attachment).status_code == 409
                     if with_cache:
                         assert client.post("/application-check", json=attachment).status_code == 409
+                        assert client.post(endpoint, json=flag | dict(expected=2)).status_code == 409
                         review.click()
                         page.get_by_text("无法联合核对", exact=False).wait_for()
                         assert not page.get_by_text("<img> Synthetic question", exact=False).count()

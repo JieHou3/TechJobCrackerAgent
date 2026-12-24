@@ -26,13 +26,16 @@ function applicationCheck(panel,r,ticket){
   const report=node("div","");
   report.setAttribute("aria-live","polite");
   const labels={needs_review:"待本人核对",ready_for_manual_entry:"已标记可手填",skip_optional:"已跳过选填"};
-  check.onclick=async()=>{
+  let only=false;
+  const flagged=q=>q.follow_up.at(-1)?.flag===true;
+  async function refresh(edit=null){
+    if(check.disabled)return;
     check.disabled=true;
     report.textContent="正在核对当前附件和已保存的申请题…";
     try{
-      const response=await fetch("/application-check",{method:"POST",
+      const response=await fetch(edit?"/application-follow-up":"/application-check",{method:"POST",
         headers:{"Content-Type":"application/json","X-Inbox":feed.token},
-        body:JSON.stringify({post:r.post,version:r.version,ticket})});
+        body:JSON.stringify({post:r.post,version:r.version,ticket,...edit})});
       if(!response.ok)throw Error();
       const view=await response.json();
       if(!check.isConnected)return;
@@ -40,13 +43,24 @@ function applicationCheck(panel,r,ticket){
         node("small","已核对归档 "+view.draft+" · "+view.source_url),
         node("p","仅显示本机快照。请本人核对官网最新题目、声明和 PDF，手动填写并提交。"));
       if(view.omitted)report.append(node("p","部分附加字段未显示，请本人核对官网原文。"));
+      const count=view.questions.filter(flagged).length;
+      const toggle=node("button",only?"查看全部":"只看跟进");
+      toggle.onclick=()=>{only=!only;refresh()};
+      report.append(node("p","本人跟进 "+count+" · 标记不改变必填待核状态，也不表示同意。"),toggle);
+      if(only&&!count)report.append(node("p","暂无跟进项"));
       for(const q of view.questions){
+        if(only&&!flagged(q))continue;
         const block=node("details","");
         block.append(node("summary",q.key+" · "+(q.required?"必填":"选填")+" · "+labels[q.disposition]+" · "+q.label));
         for(const field of q.fields){
           block.append(node("p",field.name+" · "+field.type));
           for(const choice of field.values||[])block.append(node("p",String(choice?.label??choice?.value??JSON.stringify(choice))))
         }
+        const button=node("button",flagged(q)?"取消跟进":"标记跟进");
+        button.onclick=()=>refresh({snapshot:view.snapshot,question:q.key,expected:q.follow_up.length,flag:!flagged(q)});
+        if(flagged(q))block.firstChild.prepend("★ ");
+        block.append(button);
+        for(const e of q.follow_up)block.append(node("small",fmt(e.at)+(e.flag?" 标记跟进 ":" 取消跟进 ")));
         report.append(block)
       }
       if(Object.keys(view.notices).length){
@@ -54,9 +68,10 @@ function applicationCheck(panel,r,ticket){
         notices.append(node("summary","雇主声明与其他资料"),node("pre",JSON.stringify(view.notices,null,2)));
         report.append(notices)
       }
-    }catch{report.textContent="无法联合核对。请检查本机题库、岗位与附件版本，必要时刷新并重新生成。"}
+    }catch{report.textContent="无法联合核对。请重新核对跟进记录、本机题库、岗位与附件版本，必要时刷新并重新生成。"}
     finally{check.disabled=false}
   };
+  check.onclick=()=>refresh();
   panel.append(check,report)
 }
 function reviews(panel,r,d){

@@ -7,3 +7,5 @@
 4. P5b keeps the application cache opt-in and read-only. Discovery can group multiple postings, so use the provider posting ID and current card metadata instead of a grouped job ID or title match. Reuse the attachment verifier to bind each on-demand view to one preparation revision. Keep an independent PDF download for other providers and missing caches.
 
 5. P5b treats conflicting provider identifiers as ambiguous even when one matches. A form can carry additional provider metadata. Project known display fields and flag omitted details so an unrecognized property cannot silently become a displayed answer.
+
+6. P5c keeps follow-up flags separate from provider and applicant dispositions so an unchecked reminder never represents permission. Reuse the attachment gate. Keep history in the workbench only, and reset the visible list when its evidence changes.

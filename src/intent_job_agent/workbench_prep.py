@@ -1,7 +1,9 @@
 """Private review snapshots and offline paired ranking comparison."""
 
+import hashlib
 import json
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .workbench import connect, private
@@ -45,7 +47,7 @@ def packet(state, post, version):
         return json.loads(row["body"]) | {"review_seq": action["seq"]}
 
 
-def application_check(state, payload, digest, secret, cache):
+def _joint_check(state, payload, digest, secret, cache, *, recheck=False):
     from .application_review import cached_summary
     from .domain import Job
     from .resume_draft import verified_attachment
@@ -67,7 +69,56 @@ def application_check(state, payload, digest, secret, cache):
     summary = cached_summary(cache, job)
     if verified_attachment(state, payload, digest, secret)[0] != prepared:
         raise ValueError("Preparation changed")
-    return summary | {"draft": payload["ticket"].split(".")[0]}
+    if recheck and cached_summary(cache, job) != summary:
+        raise ValueError("Form changed during verification")
+    scope = [prepared["post"], prepared["version"], summary]
+    stamp = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
+    return summary | {"draft": payload["ticket"].split(".")[0], "snapshot": stamp}
+
+
+def application_check(state, payload, digest, secret, cache, *, edit=False):
+    keys = {"post", "version", "ticket"}
+    if edit:
+        if not isinstance(payload, dict) or set(payload) != keys | {"snapshot", "question", "expected", "flag"}:
+            raise ValueError("Invalid fields")
+        if type(payload["expected"]) is not int or type(payload["flag"]) is not bool:
+            raise ValueError("Invalid revision or flag")
+        attachment = {k: payload[k] for k in keys}
+    else:
+        attachment = payload
+    view = _joint_check(state, attachment, digest, secret, cache)
+    stamp = view["snapshot"]
+    history = {q["key"]: [] for q in view["questions"]}
+    with closing(private(state, readonly=not edit)) as db, db:
+        db.execute("BEGIN IMMEDIATE" if edit else "BEGIN")
+        if (
+            not edit
+            and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='question_flags'").fetchone()
+        ):
+            for q in view["questions"]:
+                q["follow_up"] = []
+            return view
+        for event in db.execute(
+            "SELECT question,revision,flag,at FROM question_flags WHERE snapshot=? ORDER BY question,revision", (stamp,)
+        ):
+            history[event["question"]].append(dict(at=event["at"], flag=bool(event["flag"])))
+        if edit:
+            key = payload["question"]
+            if payload["snapshot"] != stamp or not isinstance(key, str) or key not in history:
+                raise ValueError("Unknown question or changed form")
+            events = history[key]
+            if payload["expected"] != len(events) or payload["flag"] == bool(events and events[-1]["flag"]):
+                raise ValueError("Refresh flags")
+            if _joint_check(state, attachment, digest, secret, cache, recheck=True) != view:
+                raise ValueError("Changed review")
+            now = datetime.now(UTC).isoformat()
+            db.execute(
+                "INSERT INTO question_flags VALUES(?,?,?,?,?)", (stamp, key, len(events) + 1, int(payload["flag"]), now)
+            )
+            events.append(dict(at=now, flag=payload["flag"]))
+    for q in view["questions"]:
+        q["follow_up"] = history[q["key"]]
+    return view
 
 
 def compare(rows, limit=20):

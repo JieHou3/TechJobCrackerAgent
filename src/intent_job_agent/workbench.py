@@ -10,6 +10,9 @@ from pathlib import Path
 from .workbench_evidence import refresh
 
 DDL = """
+CREATE TABLE IF NOT EXISTS question_flags(
+    snapshot TEXT,question TEXT,revision INTEGER,flag INTEGER,at TEXT,
+    PRIMARY KEY(snapshot,question,revision));
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
 CREATE TABLE IF NOT EXISTS progress(scope TEXT PRIMARY KEY,run INTEGER);
 CREATE TABLE IF NOT EXISTS events(run INTEGER,scope TEXT,post TEXT,kind TEXT,version TEXT,

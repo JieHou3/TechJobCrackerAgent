@@ -204,9 +204,9 @@ def server(
             if (
                 not token
                 or not self.allowed()
-                or self.path not in ("/review", "/draft", "/attachment", "/application-check")
+                or self.path not in ("/review", "/draft", "/attachment", "/application-check", "/application-follow-up")
                 or (self.path != "/review" and not resume_digest)
-                or (self.path == "/application-check" and application_cache is None)
+                or (self.path in ("/application-check", "/application-follow-up") and application_cache is None)
                 or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
                 or self.headers.get("X-Inbox") != token
                 or self.headers.get("Content-Type") != "application/json"
@@ -217,11 +217,18 @@ def server(
                 if not 0 < size <= 16384:
                     raise ValueError
                 payload = json.loads(self.rfile.read(size))
-                if self.path == "/application-check":
+                if self.path in ("/application-check", "/application-follow-up"):
                     from .workbench_prep import application_check
 
                     try:
-                        result = application_check(state, payload, resume_digest, draft_secret, application_cache)
+                        result = application_check(
+                            state,
+                            payload,
+                            resume_digest,
+                            draft_secret,
+                            application_cache,
+                            edit=self.path == "/application-follow-up",
+                        )
                     except (KeyError, TypeError):
                         return self.reply(None, code=409)
                 elif self.path == "/attachment":
