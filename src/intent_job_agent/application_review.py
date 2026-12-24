@@ -39,6 +39,12 @@ def fetch(job: Job, client: httpx.Client | None, timeout: float) -> dict:
         raise InvariantError(str(error)) from error
     if not isinstance(data, dict) or str(data.get("id")) != expected or not isinstance(data.get("questions"), list):
         raise InvariantError("Missing questions or unexpected Greenhouse posting ID")
+    if "title" in data and (not isinstance(data["title"], str) or data["title"].split() != job.title.split()):
+        raise InvariantError("Changed posting title")
+    if "absolute_url" in data:
+        live = data["absolute_url"]
+        if not isinstance(live, str) or live != job.url:
+            raise InvariantError("Changed posting link")
     questions = []
     groups = (
         ("questions", data["questions"]),
@@ -139,15 +145,19 @@ def cached_summary(path, job: Job) -> dict:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
-        row = _row(db, job.id)
-        if row is None:
-            raise InvariantError("No local form")
-        try:
-            summary = _summary(_packet(db, row), job, endpoint)
-            json.dumps(summary, ensure_ascii=False, allow_nan=False).encode()
-            return summary
-        except (KeyError, IndexError, TypeError, AttributeError, RecursionError) as exc:
-            raise InvariantError("Invalid local form") from exc
+        return form_summary(db, job, endpoint)
+
+
+def form_summary(db, job, endpoint):
+    row = _row(db, job.id)
+    if row is None:
+        raise InvariantError("No local form")
+    try:
+        summary = _summary(_packet(db, row), job, endpoint)
+        json.dumps(summary, ensure_ascii=False, allow_nan=False).encode()
+        return summary
+    except (KeyError, IndexError, TypeError, AttributeError, RecursionError) as exc:
+        raise InvariantError("Invalid local form") from exc
 
 
 # Only the public display fields belong in a browser response. The full provider

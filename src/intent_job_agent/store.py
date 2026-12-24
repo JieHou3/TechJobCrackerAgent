@@ -14,13 +14,20 @@ from .domain import BOARD_SOURCES, IntentModel, InvariantError, Job, Label, Voca
 from .proposals import Analysis, Proposal
 from .replay import evaluate, replay
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+FORM_SCHEMA = """
 CREATE TABLE IF NOT EXISTS application_forms (
     job_id TEXT NOT NULL, version INTEGER NOT NULL, at TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(job_id,version));
 CREATE TABLE IF NOT EXISTS application_form_reviews (
     job_id TEXT NOT NULL, version INTEGER NOT NULL, question_key TEXT NOT NULL, revision INTEGER NOT NULL,
     disposition TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(job_id,version,question_key,revision));
+"""
+
+_SCHEMA = (
+    """
+CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+"""
+    + FORM_SCHEMA
+    + """
 CREATE TABLE IF NOT EXISTS tag_overrides (job_id TEXT PRIMARY KEY, tags TEXT NOT NULL, decided_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS labels (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, data TEXT NOT NULL,
                                    superseded INTEGER NOT NULL DEFAULT 0);
@@ -78,6 +85,7 @@ CREATE TABLE IF NOT EXISTS form_fill_continuations (
     source_run TEXT NOT NULL, job_id TEXT NOT NULL, run_id TEXT NOT NULL UNIQUE,
     result TEXT, PRIMARY KEY(source_run, job_id));
 """
+)
 
 
 APPLICATION_STATUSES = ("pending", "applied", "skipped")  # what the user sets

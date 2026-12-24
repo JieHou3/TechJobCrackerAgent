@@ -589,6 +589,96 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
     )
     digest = item("library.json", json.dumps(lib))["sha256"]
     monkeypatch.setattr(resume_draft, "compile_pdf", lambda path: (path / "resume.pdf").write_bytes(b"synthetic"))
+    if with_cache:
+        from intent_job_agent.network_experience import ACTIVE
+
+        with pytest.raises(ValueError):
+            server(state, review=True, resume_digest=digest, application_cache=cache, public_questions=True)
+        original_fetch = application_review.fetch
+        requests = []
+
+        def fake_fetch(candidate, client, timeout):
+            assert ACTIVE.get() is not None
+
+            def respond(req):
+                requests.append(req)
+                assert (
+                    req.method == "GET"
+                    and str(req.url) == "https://boards-api.greenhouse.io/v1/boards/x/jobs/12?questions=true"
+                )
+                return httpx.Response(200, json=form)
+
+            with httpx.Client(transport=httpx.MockTransport(respond)) as mock:
+                return original_fetch(candidate, mock, timeout)
+
+        with (
+            monkeypatch.context() as changes,
+            server(state, review=True, resume_digest=digest, public_questions=True) as preview,
+        ):
+            changes.setattr(application_review, "fetch", fake_fetch)
+            threading.Thread(target=preview.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{preview.server_port}"
+            try:
+                with httpx.Client(base_url=url, trust_env=False) as cli:
+                    feed = cli.get("/feed").json()
+                    assert feed["public_questions"]
+                    endpoint = "/application-fetch"
+                    assert cli.post(endpoint, json={}).status_code == 403
+                    cli.headers.update({"Origin": url, "X-Inbox": feed["token"]})
+                    card = feed["cards"][0]
+                    ids = dict(post=card["post"], version=card["version"])
+                    from intent_job_agent.workbench_review import save
+
+                    r = dict(
+                        **ids, action="prepare", expected=0, priority="normal", note="", refs=[], stamp=card["stamp"]
+                    )
+                    seq = save(state, r)["seq"]
+                    t = cli.post("/draft", json=ids).json()["ticket"]
+                    data = dict(**ids, ticket=t)
+                    assert cli.post(endpoint, json=data | dict(url="https://invalid.example")).status_code == 409
+                    assert cli.post("/application-check", json=data).status_code == 409 and not requests
+                    assert cli.post(endpoint, json=data).status_code == 200
+                    assert cli.post("/application-check", json=data).json()["version"] == 1
+                    assert len(requests) == 1
+                    before = cli.post("/application-check", json=data).json()
+                    flag = dict(
+                        **data,
+                        snapshot=before["snapshot"],
+                        question=before["questions"][0]["key"],
+                        expected=0,
+                        flag=True,
+                    )
+                    flagged = cli.post("/application-follow-up", json=flag).json()
+                    assert flagged["questions"][0]["follow_up"][0]["flag"]
+                    from intent_job_agent.workspace import MARKER
+
+                    marker = state.parent / MARKER
+                    marker.write_text("{}")
+                    try:
+                        assert cli.post(endpoint, json=data).status_code == 409 and len(requests) == 1
+                    finally:
+                        marker.unlink()
+                    for field, value in (
+                        ("title", "Other"),
+                        ("absolute_url", "https://job-boards.greenhouse.io/other/jobs/99"),
+                    ):
+                        with monkeypatch.context() as bad:
+                            bad.setitem(form, field, value)
+                            assert cli.post(endpoint, json=data).status_code == 409
+                    with monkeypatch.context() as bad:
+                        bad.setitem(form["questions"][0], "label", "Changed")
+
+                        def fail(*args):
+                            raise ValueError("Failed packet verification")
+
+                        bad.setattr(application_review, "_packet", fail)
+                        assert cli.post(endpoint, json=data).status_code == 409
+                    assert cli.post("/application-check", json=data).json() == flagged
+                    count = len(requests)
+                    initial_seq = save(state, r | dict(expected=seq, action="later"))["seq"]
+                    assert cli.post(endpoint, json=data).status_code == 409 and len(requests) == count
+            finally:
+                preview.shutdown()
     with server(state, review=True, resume_digest=digest, application_cache=cache) as http:
         threading.Thread(target=http.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{http.server_port}"
@@ -607,7 +697,7 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                     req = dict(
                         **ids,
                         action=action,
-                        expected=expected,
+                        expected=(initial_seq if with_cache and expected == 0 else expected),
                         priority="normal",
                         note="",
                         refs=[],

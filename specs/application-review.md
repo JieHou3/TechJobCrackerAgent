@@ -18,3 +18,7 @@ Verify board, posting identity, source endpoint, job link, employer and title. R
 
 ## P5c Local follow-up list
 The reviewer can flag a saved question for personal follow-up, clear the flag, filter flagged questions and inspect timestamped changes. The private workbench records only a snapshot fingerprint, question key, revision, flag and time. The scope includes posting, posting version and the current form summary, independent of draft regeneration. A form or cached disposition change starts a fresh list. Keep the application cache read-only. Require the P5b joint check, matching snapshot and revision for every edit. Never change answer readiness or consent. Reject stale, duplicate and malformed edits.
+
+## P5d Interactive question retrieval
+With --public-questions in local review and resume mode, show a separate manual control for one guarded public Greenhouse question lookup after draft generation. No automatic request, redirect, retry, free-form URL, application data or form submission. This mode cannot coexist with --application-cache. Store validated question versions in the private workbench database only. Recheck the current attachment before writing. Preserve the previous snapshot on failure. Reading the saved form and flagging questions remain offline.
+Reject marked local-only workspaces before network access and conflicting live titles or posting links. Validate the joint view before committing. Network cooldowns are scoped to the private workbench directory, separate from discovery.

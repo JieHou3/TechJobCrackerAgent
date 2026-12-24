@@ -47,8 +47,7 @@ def packet(state, post, version):
         return json.loads(row["body"]) | {"review_seq": action["seq"]}
 
 
-def _joint_check(state, payload, digest, secret, cache, *, recheck=False):
-    from .application_review import cached_summary
+def _prepared_job(state, payload, digest, secret):
     from .domain import Job
     from .resume_draft import verified_attachment
 
@@ -66,11 +65,68 @@ def _joint_check(state, payload, digest, secret, cache, *, recheck=False):
         or any(getattr(job, key) != prepared[key] for key in ("url", "company", "title"))
     ):
         raise ValueError("Posting changed")
+    return prepared, job
+
+
+def fetch_questions(state, payload, digest, secret, timeout):
+    from . import application_review as ar
+    from .config import validate_legacy_paths
+    from .network_experience import guarded_fetch
+    from .store import FORM_SCHEMA
+
+    validate_legacy_paths(state)
+    prepared, job = _prepared_job(state, payload, digest, secret)
+    endpoint = ar._cache_endpoint(job)
+
+    class Reader:
+        data_dir = state
+
+        @guarded_fetch
+        def fetch(self):
+            return ar.fetch(job, None, timeout)
+
+    def version(db):
+        return db.execute(
+            "SELECT version,data FROM application_forms WHERE job_id=? ORDER BY version DESC LIMIT 1", (job.id,)
+        ).fetchone()
+
+    with closing(private(state, False)) as db, db:
+        db.executescript(FORM_SCHEMA)
+        initial = version(db)
+        form = Reader().fetch()
+        now = datetime.now(UTC).isoformat()
+        ar._summary(dict(form, version=1, saved_at=now, history=[]), job, endpoint)
+        data = json.dumps(form, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        db.execute("BEGIN IMMEDIATE")
+        if version(db) != initial or _prepared_job(state, payload, digest, secret) != (prepared, job):
+            raise ValueError("Review changed")
+        if not initial or initial["data"] != data:
+            db.execute(
+                "INSERT INTO application_forms VALUES(?,?,?,?)",
+                (job.id, initial["version"] + 1 if initial else 1, now, data),
+            )
+        summary = ar.form_summary(db, job, endpoint)
+        view = _snapshot(prepared, payload, summary)
+        _followups(db, view)
+        if _prepared_job(state, payload, digest, secret) != (prepared, job):
+            raise ValueError("Review changed")
+        return view
+
+
+def _joint_check(state, payload, digest, secret, cache, *, recheck=False):
+    from .application_review import cached_summary
+    from .resume_draft import verified_attachment
+
+    prepared, job = _prepared_job(state, payload, digest, secret)
     summary = cached_summary(cache, job)
     if verified_attachment(state, payload, digest, secret)[0] != prepared:
         raise ValueError("Preparation changed")
     if recheck and cached_summary(cache, job) != summary:
         raise ValueError("Form changed during verification")
+    return _snapshot(prepared, payload, summary)
+
+
+def _snapshot(prepared, payload, summary):
     scope = [prepared["post"], prepared["version"], summary]
     stamp = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
     return summary | {"draft": payload["ticket"].split(".")[0], "snapshot": stamp}
@@ -88,7 +144,6 @@ def application_check(state, payload, digest, secret, cache, *, edit=False):
         attachment = payload
     view = _joint_check(state, attachment, digest, secret, cache)
     stamp = view["snapshot"]
-    history = {q["key"]: [] for q in view["questions"]}
     with closing(private(state, readonly=not edit)) as db, db:
         db.execute("BEGIN IMMEDIATE" if edit else "BEGIN")
         if (
@@ -98,10 +153,7 @@ def application_check(state, payload, digest, secret, cache, *, edit=False):
             for q in view["questions"]:
                 q["follow_up"] = []
             return view
-        for event in db.execute(
-            "SELECT question,revision,flag,at FROM question_flags WHERE snapshot=? ORDER BY question,revision", (stamp,)
-        ):
-            history[event["question"]].append(dict(at=event["at"], flag=bool(event["flag"])))
+        history = _followups(db, view)
         if edit:
             key = payload["question"]
             if payload["snapshot"] != stamp or not isinstance(key, str) or key not in history:
@@ -109,16 +161,26 @@ def application_check(state, payload, digest, secret, cache, *, edit=False):
             events = history[key]
             if payload["expected"] != len(events) or payload["flag"] == bool(events and events[-1]["flag"]):
                 raise ValueError("Refresh flags")
-            if _joint_check(state, attachment, digest, secret, cache, recheck=True) != view:
+            if _joint_check(state, attachment, digest, secret, cache, recheck=True)["snapshot"] != stamp:
                 raise ValueError("Changed review")
             now = datetime.now(UTC).isoformat()
             db.execute(
                 "INSERT INTO question_flags VALUES(?,?,?,?,?)", (stamp, key, len(events) + 1, int(payload["flag"]), now)
             )
             events.append(dict(at=now, flag=payload["flag"]))
+    return view
+
+
+def _followups(db, view):
+    history = {q["key"]: [] for q in view["questions"]}
+    stamp = view["snapshot"]
+    for event in db.execute(
+        "SELECT question,revision,flag,at FROM question_flags WHERE snapshot=? ORDER BY question,revision", (stamp,)
+    ):
+        history[event["question"]].append(dict(at=event["at"], flag=bool(event["flag"])))
     for q in view["questions"]:
         q["follow_up"] = history[q["key"]]
-    return view
+    return history
 
 
 def compare(rows, limit=20):

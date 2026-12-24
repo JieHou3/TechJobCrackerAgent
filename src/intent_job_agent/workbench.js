@@ -28,12 +28,12 @@ function applicationCheck(panel,r,ticket){
   const labels={needs_review:"待本人核对",ready_for_manual_entry:"已标记可手填",skip_optional:"已跳过选填"};
   let only=false;
   const flagged=q=>q.follow_up.at(-1)?.flag===true;
-  async function refresh(edit=null){
+  async function refresh(edit=null,online=false){
     if(check.disabled)return;
     check.disabled=true;
     report.textContent="正在核对当前附件和已保存的申请题…";
     try{
-      const response=await fetch(edit?"/application-follow-up":"/application-check",{method:"POST",
+      const response=await fetch(online?"/application-fetch":edit?"/application-follow-up":"/application-check",{method:"POST",
         headers:{"Content-Type":"application/json","X-Inbox":feed.token},
         body:JSON.stringify({post:r.post,version:r.version,ticket,...edit})});
       if(!response.ok)throw Error();
@@ -72,7 +72,13 @@ function applicationCheck(panel,r,ticket){
     finally{check.disabled=false}
   };
   check.onclick=()=>refresh();
-  panel.append(check,report)
+  panel.append(check);
+  if(feed.public_questions){
+    const online=node("button","从 Greenhouse 读取公开题目（联网一次）");
+    online.onclick=()=>refresh(null,true);
+    panel.append(online)
+  }
+  panel.append(report)
 }
 function reviews(panel,r,d){
   visible=0;start=0;accumulate();

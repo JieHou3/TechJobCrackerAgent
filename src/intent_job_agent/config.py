@@ -310,17 +310,7 @@ class Settings(_Section):
         """Legacy settings cannot reopen marked workspace storage as unrestricted."""
         if self.execution_mode != "legacy":
             return
-        from .domain import InvariantError
-        from .workspace import MARKER
-
-        for value in (self.storage.data_dir, self.storage.db_path, *extra_paths):
-            path = Path(value).expanduser().resolve()
-            for ancestor in (path, *path.parents):
-                marker = ancestor / MARKER
-                if marker.exists() or marker.is_symlink():
-                    raise InvariantError(
-                        f"Legacy configuration addresses a marked workspace at {ancestor}; use --workspace"
-                    )
+        validate_legacy_paths(self.storage.data_dir, self.storage.db_path, *extra_paths)
 
     def require_external(self, operation: str, *paths: str | Path) -> None:
         from .domain import InvariantError
@@ -328,3 +318,17 @@ class Settings(_Section):
         self.validate_storage_boundary(*paths)
         if self.execution_mode == "local_only":
             raise InvariantError(f"R1 local-only workspace: {operation} is disabled pending R4/R5")
+
+
+def validate_legacy_paths(*paths: str | Path) -> None:
+    from .domain import InvariantError
+    from .workspace import MARKER
+
+    for value in paths:
+        path = Path(value).expanduser().resolve()
+        for ancestor in (path, *path.parents):
+            marker = ancestor / MARKER
+            if marker.exists() or marker.is_symlink():
+                raise InvariantError(
+                    f"Legacy configuration addresses a marked workspace at {ancestor}; use --workspace"
+                )

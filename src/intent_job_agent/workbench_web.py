@@ -169,8 +169,14 @@ def server(
     status=None,
     resume_digest=None,
     application_cache=None,
+    public_questions=False,
     development=None,
 ):
+    if public_questions:
+        if application_cache is not None or not review or not resume_digest:
+            raise ValueError("Public questions require isolated review mode")
+        application_cache = state / "workbench.sqlite"
+    fetching = threading.Lock()
     token = secrets.token_urlsafe(32) if review else None
 
     draft_secret = secrets.token_bytes(32)
@@ -204,20 +210,56 @@ def server(
             if (
                 not token
                 or not self.allowed()
-                or self.path not in ("/review", "/draft", "/attachment", "/application-check", "/application-follow-up")
+                or self.path
+                not in (
+                    "/review",
+                    "/draft",
+                    "/attachment",
+                    "/application-check",
+                    "/application-follow-up",
+                    "/application-fetch",
+                )
+                or (self.path == "/application-fetch" and not public_questions)
                 or (self.path != "/review" and not resume_digest)
                 or (self.path in ("/application-check", "/application-follow-up") and application_cache is None)
                 or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
                 or self.headers.get("X-Inbox") != token
                 or self.headers.get("Content-Type") != "application/json"
             ):
-                return self.reply(None, code=403)
+                # Avoid a Windows reset when the client is still sending a small body.
+                self.close_connection = True
+                self.reply(None, code=403)
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if 0 < size <= 16384:
+                        self.connection.settimeout(0.1)
+                        self.rfile.read1(size)
+                except (ValueError, OSError):
+                    pass
+                return
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 16384:
                     raise ValueError
                 payload = json.loads(self.rfile.read(size))
-                if self.path in ("/application-check", "/application-follow-up"):
+                if self.path == "/application-fetch":
+                    from .workbench_prep import fetch_questions
+
+                    if not fetching.acquire(blocking=False):
+                        return self.reply(None, code=409)
+                    try:
+                        result = fetch_questions(
+                            state,
+                            payload,
+                            resume_digest,
+                            draft_secret,
+                            yaml.safe_load(POLICY.read_text(encoding="utf8"))["question_timeout"],
+                        )
+                    except (KeyError, TypeError, AttributeError, RecursionError):
+                        return self.reply(None, code=409)
+                    finally:
+                        fetching.release()
+                elif self.path in ("/application-check", "/application-follow-up"):
                     from .workbench_prep import application_check
 
                     try:
@@ -309,6 +351,7 @@ def server(
                             token=token,
                             live=bool(source),
                             drafts=bool(resume_digest and token),
+                            public_questions=public_questions,
                             application_cache=bool(token and resume_digest and application_cache),
                         )
                     )
@@ -328,6 +371,7 @@ def main():
     parser.add_argument("--review", action="store_true")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--open", action="store_true")
+    parser.add_argument("--public-questions", action="store_true")
     parser.add_argument("--development", type=Path, help="Read-only local development snapshot")
     parser.add_argument("--resume-library-sha256")
     parser.add_argument(
@@ -353,6 +397,7 @@ def main():
         args.state,
         resume_digest=args.resume_library_sha256,
         application_cache=args.application_cache,
+        public_questions=args.public_questions,
         development=args.development,
         review=args.review,
         source=args.source,

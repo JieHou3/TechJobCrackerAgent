@@ -9,3 +9,7 @@
 5. P5b treats conflicting provider identifiers as ambiguous even when one matches. A form can carry additional provider metadata. Project known display fields and flag omitted details so an unrecognized property cannot silently become a displayed answer.
 
 6. P5c keeps follow-up flags separate from provider and applicant dispositions so an unchecked reminder never represents permission. Reuse the attachment gate. Keep history in the workbench only, and reset the visible list when its evidence changes.
+
+7. The workbench has no dependency on an applicant database in interactive public-question mode. Reuse the approved Greenhouse reader, local network guard and form schema. Keep refresh separate from the offline check to prevent accidental repeat traffic.
+
+8. Build the joint review inside the write transaction to avoid replacing a usable version on a failed refresh. Live identity checks accept omitted metadata for legacy replies. Reuse the marked workspace boundary.
