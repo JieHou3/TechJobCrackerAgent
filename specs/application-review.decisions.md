@@ -13,3 +13,5 @@
 7. The workbench has no dependency on an applicant database in interactive public-question mode. Reuse the approved Greenhouse reader, local network guard and form schema. Keep refresh separate from the offline check to prevent accidental repeat traffic.
 
 8. Build the joint review inside the write transaction to avoid replacing a usable version on a failed refresh. Live identity checks accept omitted metadata for legacy replies. Reuse the marked workspace boundary.
+
+9. Render the current verified snapshot locally for fast triage. Filters are mutually exclusive. Edits still revalidate the attachment and revision server-side.

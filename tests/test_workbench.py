@@ -559,6 +559,7 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
             db.execute("UPDATE discovery_sources SET provider='greenhouse' WHERE scope=?", (post,))
         form = dict(
             id=12,
+            ai_disclaimer="Synthetic notice",
             questions=[
                 dict(
                     label="<img> Synthetic question",
@@ -785,8 +786,28 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                         page.get_by_text("<img> Synthetic question", exact=False).click()
                         page.get_by_text("Choice A", exact=False).wait_for()
                         assert not page.locator("img").count()
+                        traffic = []
+                        page.on("request", lambda req: traffic.append(req.url))
+                        page.get_by_text("雇主声明与其他资料", exact=True).click()
+                        notice = page.get_by_text("Synthetic notice", exact=False)
+                        notice.wait_for()
+                        page.get_by_text("展开当前题目", exact=True).click()
+                        assert page.get_by_text("Choice A", exact=True).is_visible()
+                        assert page.get_by_text("other · input_text", exact=True).is_visible()
+                        page.get_by_text("收起当前题目", exact=True).click()
+                        assert not page.get_by_text("other · input_text", exact=True).is_visible()
+                        page.get_by_text("只看必填待核", exact=True).click()
+                        assert not page.get_by_text("Optional sample", exact=False).count()
+                        page.get_by_text("展开当前题目", exact=True).click()
+                        assert page.get_by_text("Choice A", exact=True).is_visible()
+                        page.get_by_text("收起当前题目", exact=True).click()
+                        assert not page.get_by_text("Choice A", exact=True).is_visible()
+                        page.get_by_text("查看全部", exact=True).click()
+                        assert page.get_by_text("Optional sample", exact=False).is_visible()
                         page.get_by_text("只看跟进", exact=True).click()
                         page.get_by_text("查看全部", exact=True).wait_for()
+                        assert notice.is_visible()
+                        assert set(traffic) <= {url + "/health", url + "/monitor"}
                         assert not page.get_by_text("Optional sample", exact=False).count()
                         page.get_by_text("<img> Synthetic question", exact=False).click()
                         page.get_by_text("取消跟进", exact=True).click()
@@ -806,6 +827,12 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                             assert client.post(endpoint, json=marker).status_code == 409
                             updated = client.post("/application-check", json=attachment).json()
                             assert updated["questions"][0]["follow_up"] == []
+                            review.click()
+                            page.get_by_text("必填待核 0", exact=False).wait_for()
+                            page.get_by_text("只看必填待核", exact=True).click()
+                            page.get_by_text("当前快照没有待核必填题", exact=True).wait_for()
+                            assert not page.get_by_text("<img> Synthetic question", exact=False).count()
+                            assert not page.get_by_text("展开当前题目", exact=True).count()
                             marker.update(snapshot=updated["snapshot"], expected=0)
                             form["questions"][0]["label"] = "New question"
                             with httpx.Client(

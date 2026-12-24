@@ -22,3 +22,6 @@ The reviewer can flag a saved question for personal follow-up, clear the flag, f
 ## P5d Interactive question retrieval
 With --public-questions in local review and resume mode, show a separate manual control for one guarded public Greenhouse question lookup after draft generation. No automatic request, redirect, retry, free-form URL, application data or form submission. This mode cannot coexist with --application-cache. Store validated question versions in the private workbench database only. Recheck the current attachment before writing. Preserve the previous snapshot on failure. Reading the saved form and flagging questions remain offline.
 Reject marked local-only workspaces before network access and conflicting live titles or posting links. Validate the joint view before committing. Network cooldowns are scoped to the private workbench directory, separate from discovery.
+
+## P5e Focused review
+Filter the visible snapshot by unresolved required questions or personal follow-ups. Switching views and expanding or collapsing all visible questions is local to the page. Keep counts, warnings and notices visible. Never change readiness, flags, or contact a provider through these controls.

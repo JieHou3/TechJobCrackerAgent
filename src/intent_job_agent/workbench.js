@@ -26,7 +26,7 @@ function applicationCheck(panel,r,ticket){
   const report=node("div","");
   report.setAttribute("aria-live","polite");
   const labels={needs_review:"待本人核对",ready_for_manual_entry:"已标记可手填",skip_optional:"已跳过选填"};
-  let only=false;
+  let filter="all";
   const flagged=q=>q.follow_up.at(-1)?.flag===true;
   async function refresh(edit=null,online=false){
     if(check.disabled)return;
@@ -39,17 +39,42 @@ function applicationCheck(panel,r,ticket){
       if(!response.ok)throw Error();
       const view=await response.json();
       if(!check.isConnected)return;
+      render(view);
+    }catch{report.textContent="无法联合核对。请重新核对跟进记录、本机题库、岗位与附件版本，必要时刷新并重新生成。"}
+    finally{check.disabled=false}
+  };
+  function render(view){
+      const opened=report.querySelector("details[data-notices]")?.open;
       report.replaceChildren(node("p","本机题目版本 "+view.version+" · "+fmt(view.saved_at)+" · 必填待核 "+view.pending_required),
         node("small","已核对归档 "+view.draft+" · "+view.source_url),
         node("p","仅显示本机快照。请本人核对官网最新题目、声明和 PDF，手动填写并提交。"));
       if(view.omitted)report.append(node("p","部分附加字段未显示，请本人核对官网原文。"));
       const count=view.questions.filter(flagged).length;
-      const toggle=node("button",only?"查看全部":"只看跟进");
-      toggle.onclick=()=>{only=!only;refresh()};
-      report.append(node("p","本人跟进 "+count+" · 标记不改变必填待核状态，也不表示同意。"),toggle);
-      if(only&&!count)report.append(node("p","暂无跟进项"));
-      for(const q of view.questions){
-        if(only&&!flagged(q))continue;
+      report.append(node("p","本人跟进 "+count+" · 标记不改变必填待核状态，也不表示同意。"));
+      for(const [mode,label] of [["all","查看全部"],["required","只看必填待核"],["flagged","只看跟进"]]){
+        const button=node("button",label);
+        button.setAttribute("aria-pressed",String(filter===mode));
+        button.disabled=filter===mode;
+        button.onclick=()=>{filter=mode;render(view)};
+        report.append(button)
+      }
+      const visibleQuestions=view.questions.filter(q=>filter==="all"||
+        (filter==="required"?q.required&&q.disposition==="needs_review":flagged(q)));
+      const blocks=[];
+      let sync;
+      if(!visibleQuestions.length){
+        report.append(node("p",filter==="flagged"?"暂无跟进项":filter==="required"?"当前快照没有待核必填题":"当前快照没有题目"))
+      }else{
+        const expand=node("button","展开当前题目");
+        expand.onclick=()=>{
+          const open=blocks.some(block=>!block.open);
+          for(const block of blocks)block.open=open;
+          expand.textContent=open?"收起当前题目":"展开当前题目"
+        };
+        report.append(expand);
+        sync=()=>{expand.textContent=blocks.every(block=>block.open)?"收起当前题目":"展开当前题目"}
+      }
+      for(const q of visibleQuestions){
         const block=node("details","");
         block.append(node("summary",q.key+" · "+(q.required?"必填":"选填")+" · "+labels[q.disposition]+" · "+q.label));
         for(const field of q.fields){
@@ -61,16 +86,18 @@ function applicationCheck(panel,r,ticket){
         if(flagged(q))block.firstChild.prepend("★ ");
         block.append(button);
         for(const e of q.follow_up)block.append(node("small",fmt(e.at)+(e.flag?" 标记跟进 ":" 取消跟进 ")));
+        blocks.push(block);
+        block.ontoggle=sync;
         report.append(block)
       }
       if(Object.keys(view.notices).length){
         const notices=node("details","");
+        notices.dataset.notices="";
+        notices.open=Boolean(opened);
         notices.append(node("summary","雇主声明与其他资料"),node("pre",JSON.stringify(view.notices,null,2)));
         report.append(notices)
       }
-    }catch{report.textContent="无法联合核对。请重新核对跟进记录、本机题库、岗位与附件版本，必要时刷新并重新生成。"}
-    finally{check.disabled=false}
-  };
+  }
   check.onclick=()=>refresh();
   panel.append(check);
   if(feed.public_questions){
