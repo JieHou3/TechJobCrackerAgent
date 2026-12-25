@@ -218,8 +218,9 @@ def server(
                     "/application-check",
                     "/application-follow-up",
                     "/application-fetch",
+                    "/application-decision",
                 )
-                or (self.path == "/application-fetch" and not public_questions)
+                or (self.path in ("/application-fetch", "/application-decision") and not public_questions)
                 or (self.path != "/review" and not resume_digest)
                 or (self.path in ("/application-check", "/application-follow-up") and application_cache is None)
                 or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
@@ -259,7 +260,7 @@ def server(
                         return self.reply(None, code=409)
                     finally:
                         fetching.release()
-                elif self.path in ("/application-check", "/application-follow-up"):
+                elif self.path in ("/application-check", "/application-follow-up", "/application-decision"):
                     from .workbench_prep import application_check
 
                     try:
@@ -270,6 +271,7 @@ def server(
                             draft_secret,
                             application_cache,
                             edit=self.path == "/application-follow-up",
+                            decision=self.path == "/application-decision",
                         )
                     except (KeyError, TypeError):
                         return self.reply(None, code=409)

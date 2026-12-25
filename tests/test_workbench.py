@@ -676,8 +676,71 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                         assert cli.post(endpoint, json=data).status_code == 409
                     assert cli.post("/application-check", json=data).json() == flagged
                     count = len(requests)
+                    review_url = "/application-decision"
+                    decision = {k: v for k, v in flag.items() if k != "flag"}
+                    decision["disposition"] = "ready_for_manual_entry"
+                    for patch in (
+                        dict(expected=False),
+                        dict(snapshot="other"),
+                        dict(question="bogus"),
+                        dict(answer="bad"),
+                        dict(disposition="skip_optional"),
+                        dict(disposition="approve"),
+                    ):
+                        assert cli.post(review_url, json=decision | patch).status_code == 409
+                    ready = cli.post(review_url, json=decision)
+                    assert ready.status_code == 200
+                    assert ready.json()["pending_required"] == 0
+                    assert ready.json()["questions"][0]["follow_up"] == flagged["questions"][0]["follow_up"]
+                    assert cli.post(review_url, json=decision).status_code == 409
+                    assert cli.post(review_url, json=dict(decision, expected=1)).status_code == 409
+                    stale = dict(decision, disposition="needs_review")
+                    assert cli.post(review_url, json=stale).status_code == 409
+                    undo = dict(decision, expected=1, disposition="needs_review")
+                    assert cli.post(review_url, json=undo).json()["pending_required"] == 1
+                    optional = dict(decision, question=before["questions"][1]["key"], disposition="skip_optional")
+                    assert cli.post(review_url, json=optional).status_code == 200
+                    restored = cli.post("/application-check", json=data).json()
+                    assert [e["disposition"] for e in restored["questions"][0]["decisions"]] == [
+                        "ready_for_manual_entry",
+                        "needs_review",
+                    ]
+                    assert restored["questions"][1]["disposition"] == "skip_optional"
+                    from playwright.sync_api import sync_playwright
+
+                    with sync_playwright() as pw:
+                        browser = pw.chromium.launch()
+                        page = browser.new_page()
+                        page.set_default_timeout(8000)
+                        page.goto(url)
+                        page.select_option("#queue", "prepare")
+                        page.get_by_text("生成定制简历", exact=False).click()
+                        page.get_by_text("核对本机申请题与附件").click()
+                        page.get_by_text("只看必填待核", exact=True).click()
+                        page.get_by_text("<img> Synthetic question", exact=False).click()
+                        assert not page.get_by_text("跳过此选填题", exact=True).count()
+                        page.get_by_text("已核对，可手填", exact=True).click()
+                        page.get_by_text("当前快照没有待核必填题", exact=True).wait_for()
+                        page.get_by_text("查看全部", exact=True).click()
+                        page.get_by_text("<img> Synthetic question", exact=False).click()
+                        page.get_by_text("恢复待核对", exact=True).first.click()
+                        page.get_by_text("必填待核 1", exact=False).wait_for()
+                        browser.close()
+                    assert len(cli.post("/application-check", json=data).json()["questions"][0]["decisions"]) == 4
+                    assert len(requests) == count
+                    with monkeypatch.context() as changed:
+                        changed.setitem(form["questions"][0], "label", "Changed requirement")
+                        refreshed = cli.post(endpoint, json=data).json()
+                        assert refreshed["version"] == 2
+                        assert all(not q["decisions"] for q in refreshed["questions"])
+                        assert cli.post(review_url, json=dict(decision, expected=4)).status_code == 409
+                    count = len(requests)
+                    fresh_decision = dict(
+                        decision, snapshot=refreshed["snapshot"], question=refreshed["questions"][0]["key"], expected=0
+                    )
                     initial_seq = save(state, r | dict(expected=seq, action="later"))["seq"]
                     assert cli.post(endpoint, json=data).status_code == 409 and len(requests) == count
+                    assert cli.post(review_url, json=fresh_decision).status_code == 409
             finally:
                 preview.shutdown()
     with server(state, review=True, resume_digest=digest, application_cache=cache) as http:
@@ -693,6 +756,8 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                 assert client.post("/application-check", json=ids).status_code == 403
                 assert client.post("/attachment", json=ids).status_code == 403
                 client.headers.update({"X-Inbox": feed["token"], "Origin": url})
+
+                assert client.post("/application-decision", json=ids).status_code == 403
 
                 def change(action, expected):
                     req = dict(

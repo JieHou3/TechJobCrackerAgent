@@ -33,7 +33,7 @@ function applicationCheck(panel,r,ticket){
     check.disabled=true;
     report.textContent="正在核对当前附件和已保存的申请题…";
     try{
-      const response=await fetch(online?"/application-fetch":edit?"/application-follow-up":"/application-check",{method:"POST",
+      const response=await fetch(online?"/application-fetch":edit?.disposition?"/application-decision":edit?"/application-follow-up":"/application-check",{method:"POST",
         headers:{"Content-Type":"application/json","X-Inbox":feed.token},
         body:JSON.stringify({post:r.post,version:r.version,ticket,...edit})});
       if(!response.ok)throw Error();
@@ -86,6 +86,16 @@ function applicationCheck(panel,r,ticket){
         if(flagged(q))block.firstChild.prepend("★ ");
         block.append(button);
         for(const e of q.follow_up)block.append(node("small",fmt(e.at)+(e.flag?" 标记跟进 ":" 取消跟进 ")));
+        if(feed.public_questions&&q.decisions){
+          block.append(node("p","仅记录个人复核状态，不填写答案或代表同意。"));
+          for(const [status,label] of Object.entries(labels)){
+            if(status===q.disposition||(q.required&&status==="skip_optional"))continue;
+            const action=node("button",status==="ready_for_manual_entry"?"已核对，可手填":status==="needs_review"?"恢复待核对":"跳过此选填题");
+            action.onclick=()=>refresh({snapshot:view.snapshot,question:q.key,expected:q.decisions.length,disposition:status});
+            block.append(action)
+          }
+          for(const e of q.decisions)block.append(node("small",fmt(e.at)+" "+labels[e.disposition]))
+        }
         blocks.push(block);
         block.ontoggle=sync;
         report.append(block)

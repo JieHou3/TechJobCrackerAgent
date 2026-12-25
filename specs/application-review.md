@@ -25,3 +25,6 @@ Reject marked local-only workspaces before network access and conflicting live t
 
 ## P5e Focused review
 Filter the visible snapshot by unresolved required questions or personal follow-ups. Switching views and expanding or collapsing all visible questions is local to the page. Keep counts, warnings and notices visible. Never change readiness, flags, or contact a provider through these controls.
+
+## P5f Personal review decisions
+In the isolated public-question workbench only, allow explicit local decisions per verified question: ready for manual entry, skip optional, or return to review. Reject required skips, duplicates, unknown fields and stale revisions or snapshots. Show timestamps and recompute pending required counts. Keep reminders independent. A changed posting or form starts fresh. No answer text, consent, submission or network calls. External caches remain read-only.

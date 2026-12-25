@@ -108,6 +108,7 @@ def fetch_questions(state, payload, digest, secret, timeout):
         summary = ar.form_summary(db, job, endpoint)
         view = _snapshot(prepared, payload, summary)
         _followups(db, view)
+        _decisions(db, view)
         if _prepared_job(state, payload, digest, secret) != (prepared, job):
             raise ValueError("Review changed")
         return view
@@ -132,12 +133,17 @@ def _snapshot(prepared, payload, summary):
     return summary | {"draft": payload["ticket"].split(".")[0], "snapshot": stamp}
 
 
-def application_check(state, payload, digest, secret, cache, *, edit=False):
+def application_check(state, payload, digest, secret, cache, *, edit=False, decision=False):
     keys = {"post", "version", "ticket"}
+    if decision:
+        if edit or cache != state / "workbench.sqlite":
+            raise ValueError("Expected isolated form")
+        edit = True
     if edit:
-        if not isinstance(payload, dict) or set(payload) != keys | {"snapshot", "question", "expected", "flag"}:
+        field = "disposition" if decision else "flag"
+        if not isinstance(payload, dict) or set(payload) != keys | {"snapshot", "question", "expected", field}:
             raise ValueError("Invalid fields")
-        if type(payload["expected"]) is not int or type(payload["flag"]) is not bool:
+        if type(payload["expected"]) is not int or type(payload[field]) is not (str if decision else bool):
             raise ValueError("Invalid revision or flag")
         attachment = {k: payload[k] for k in keys}
     else:
@@ -154,21 +160,73 @@ def application_check(state, payload, digest, secret, cache, *, edit=False):
                 q["follow_up"] = []
             return view
         history = _followups(db, view)
+        if cache == state / "workbench.sqlite":
+            _decisions(db, view)
         if edit:
             key = payload["question"]
             if payload["snapshot"] != stamp or not isinstance(key, str) or key not in history:
                 raise ValueError("Unknown question or changed form")
+            if _joint_check(state, attachment, digest, secret, cache, recheck=True)["snapshot"] != stamp:
+                raise ValueError("Changed review")
+            if decision:
+                _record_decision(db, view, payload)
+                return view
             events = history[key]
             if payload["expected"] != len(events) or payload["flag"] == bool(events and events[-1]["flag"]):
                 raise ValueError("Refresh flags")
-            if _joint_check(state, attachment, digest, secret, cache, recheck=True)["snapshot"] != stamp:
-                raise ValueError("Changed review")
             now = datetime.now(UTC).isoformat()
             db.execute(
                 "INSERT INTO question_flags VALUES(?,?,?,?,?)", (stamp, key, len(events) + 1, int(payload["flag"]), now)
             )
             events.append(dict(at=now, flag=payload["flag"]))
     return view
+
+
+def _decisions(db, view):
+    from .application_review import DISPOSITIONS
+
+    questions = {q["key"]: q for q in view["questions"]}
+    for q in questions.values():
+        q["decisions"] = []
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='question_decisions'").fetchone():
+        for row in db.execute(
+            "SELECT * FROM question_decisions WHERE snapshot=? ORDER BY question,revision", (view["snapshot"],)
+        ):
+            q = questions.get(row["question"])
+            status = row["disposition"]
+            if (
+                not q
+                or row["revision"] != len(q["decisions"]) + 1
+                or status not in DISPOSITIONS
+                or status == q["disposition"]
+                or (status == "skip_optional" and q["required"])
+            ):
+                raise ValueError("Invalid local review history")
+            q["disposition"] = status
+            q["decisions"].append(dict(at=row["at"], disposition=status))
+    view["pending_required"] = sum(q["required"] and q["disposition"] == "needs_review" for q in questions.values())
+
+
+def _record_decision(db, view, payload):
+    from .application_review import DISPOSITIONS
+
+    q = next(q for q in view["questions"] if q["key"] == payload["question"])
+    status = payload["disposition"]
+    revision = len(q["decisions"])
+    if (
+        status not in DISPOSITIONS
+        or status == q["disposition"]
+        or payload["expected"] != revision
+        or (q["required"] and status == "skip_optional")
+    ):
+        raise ValueError("Invalid or stale review")
+    now = datetime.now(UTC).isoformat()
+    db.execute(
+        "INSERT INTO question_decisions VALUES(?,?,?,?,?)", (view["snapshot"], q["key"], revision + 1, status, now)
+    )
+    view["pending_required"] += int(q["required"]) * ((status == "needs_review") - (q["disposition"] == "needs_review"))
+    q["disposition"] = status
+    q["decisions"].append(dict(at=now, disposition=status))
 
 
 def _followups(db, view):

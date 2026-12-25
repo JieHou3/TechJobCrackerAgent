@@ -15,3 +15,5 @@
 8. Build the joint review inside the write transaction to avoid replacing a usable version on a failed refresh. Live identity checks accept omitted metadata for legacy replies. Reuse the marked workspace boundary.
 
 9. Render the current verified snapshot locally for fast triage. Filters are mutually exclusive. Edits still revalidate the attachment and revision server-side.
+
+10. Keep personal decisions separate from provider history and keyed to the same immutable snapshot as reminders. This preserves reminders during local corrections and avoids changing the external cache contract. Use the existing joint check and a serialized transaction.
