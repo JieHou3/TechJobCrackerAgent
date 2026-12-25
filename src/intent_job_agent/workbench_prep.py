@@ -107,6 +107,7 @@ def fetch_questions(state, payload, digest, secret, timeout):
             )
         summary = ar.form_summary(db, job, endpoint)
         view = _snapshot(prepared, payload, summary)
+        view["changes"] = ar.previous_changes(db, job, summary)
         _followups(db, view)
         _decisions(db, view)
         if _prepared_job(state, payload, digest, secret) != (prepared, job):
@@ -115,7 +116,7 @@ def fetch_questions(state, payload, digest, secret, timeout):
 
 
 def _joint_check(state, payload, digest, secret, cache, *, recheck=False):
-    from .application_review import cached_summary
+    from .application_review import cached_summary, previous_changes
     from .resume_draft import verified_attachment
 
     prepared, job = _prepared_job(state, payload, digest, secret)
@@ -124,7 +125,12 @@ def _joint_check(state, payload, digest, secret, cache, *, recheck=False):
         raise ValueError("Preparation changed")
     if recheck and cached_summary(cache, job) != summary:
         raise ValueError("Form changed during verification")
-    return _snapshot(prepared, payload, summary)
+    view = _snapshot(prepared, payload, summary)
+    if cache == state / "workbench.sqlite":
+        with closing(private(state)) as db:
+            db.execute("BEGIN")
+            view["changes"] = previous_changes(db, job, summary)
+    return view
 
 
 def _snapshot(prepared, payload, summary):

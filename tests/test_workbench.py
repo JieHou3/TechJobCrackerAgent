@@ -725,16 +725,55 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                         page.get_by_text("<img> Synthetic question", exact=False).click()
                         page.get_by_text("恢复待核对", exact=True).first.click()
                         page.get_by_text("必填待核 1", exact=False).wait_for()
+                        assert len(cli.post("/application-check", json=data).json()["questions"][0]["decisions"]) == 4
+                        assert len(requests) == count
+                        with monkeypatch.context() as changed:
+                            changed.setitem(form["questions"][0], "label", "Changed requirement")
+                            refreshed = cli.post(endpoint, json=data).json()
+                            delta = refreshed["changes"]
+                            assert delta["previous"] == 1
+                            assert [q["label"] for q in delta["before"]] == ["<img> Synthetic question"]
+                            assert [q["label"] for q in delta["after"]] == ["Changed requirement"]
+                            assert "disposition" not in delta["before"][0]
+                            assert cli.post("/application-check", json=data).json() == refreshed
+                            assert refreshed["version"] == 2
+                            assert all(not q["decisions"] for q in refreshed["questions"])
+                            assert cli.post(review_url, json=dict(decision, expected=4)).status_code == 409
+                        count = len(requests)
+                        page.get_by_text("核对本机申请题与附件").click()
+                        page.get_by_text("与第 1 版对比", exact=False).click()
+                        page.get_by_text("旧版 · questions · 必填 · <img> Synthetic question", exact=True).wait_for()
+                        assert not page.locator("img").count()
+                        assert len(requests) == count
                         browser.close()
-                    assert len(cli.post("/application-check", json=data).json()["questions"][0]["decisions"]) == 4
-                    assert len(requests) == count
-                    with monkeypatch.context() as changed:
-                        changed.setitem(form["questions"][0], "label", "Changed requirement")
-                        refreshed = cli.post(endpoint, json=data).json()
-                        assert refreshed["version"] == 2
-                        assert all(not q["decisions"] for q in refreshed["questions"])
-                        assert cli.post(review_url, json=dict(decision, expected=4)).status_code == 409
-                    count = len(requests)
+                    with closing(sqlite3.connect(state / "workbench.sqlite")) as db, db:
+                        old = json.loads(db.execute("SELECT data FROM application_forms WHERE version=1").fetchone()[0])
+                        latest = json.loads(
+                            db.execute("SELECT data FROM application_forms WHERE version=2").fetchone()[0]
+                        )
+                        latest["questions"][0]["fields"][0]["internal_note"] = "Synthetic private note"
+                        db.execute("UPDATE application_forms SET data=? WHERE version=2", (json.dumps(latest),))
+                    current_limited = cli.post("/application-check", json=data).json()
+                    assert current_limited["changes"]["incomplete"] and "Synthetic private note" not in json.dumps(
+                        current_limited
+                    )
+                    with closing(sqlite3.connect(state / "workbench.sqlite")) as db, db:
+                        del latest["questions"][0]["fields"][0]["internal_note"]
+                        db.execute("UPDATE application_forms SET data=? WHERE version=2", (json.dumps(latest),))
+                        old["questions"][0]["description"] = "Hidden detail"
+                        db.execute("UPDATE application_forms SET data=? WHERE version=1", (json.dumps(old),))
+                    limited = cli.post("/application-check", json=data).json()
+                    assert limited["changes"]["incomplete"] and "Hidden detail" not in json.dumps(limited)
+                    assert limited["snapshot"] == refreshed["snapshot"]
+                    with closing(sqlite3.connect(state / "workbench.sqlite")) as db, db:
+                        db.execute("UPDATE application_forms SET data=CAST(X'80' AS TEXT) WHERE version=1")
+                    assert cli.post("/application-check", json=data).json()["changes"] == {"unavailable": True}
+                    with closing(sqlite3.connect(state / "workbench.sqlite")) as db, db:
+                        old.update(title="Other role", company="Different")
+                        db.execute("UPDATE application_forms SET data=? WHERE version=1", (json.dumps(old),))
+                    unavailable = cli.post("/application-check", json=data).json()
+                    assert unavailable["changes"] == {"unavailable": True}
+                    assert unavailable["snapshot"] == refreshed["snapshot"]
                     fresh_decision = dict(
                         decision, snapshot=refreshed["snapshot"], question=refreshed["questions"][0]["key"], expected=0
                     )
@@ -924,3 +963,27 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                     browser.close()
         finally:
             http.shutdown()
+
+
+def test_question_comparison():
+    from intent_job_agent.application_review import visible_changes
+
+    q = dict(
+        key="questions.1",
+        group="questions",
+        label="Synthetic",
+        required=True,
+        fields=[dict(name="x", type="text", values=[])],
+    )
+    other = dict(q, label="Second")
+    old = dict(questions=[q, other, q], notices={}, omitted=False, version=1)
+    new = dict(old, questions=[other, dict(q, key="questions.2", revision=2), q])
+    assert visible_changes(old, new)["before"] == visible_changes(old, new)["after"] == []
+    modified = dict(q, required=False)
+    new.update(questions=[modified, other, q], notices={"ai_disclaimer": "new"}, omitted=True)
+    diff = visible_changes(old, new)
+    assert diff["notices_changed"] and diff["incomplete"]
+    assert len(diff["before"]) == len(diff["after"]) == 1
+    assert diff["before"][0]["required"] and not diff["after"][0]["required"]
+    modified.update(required=True, fields=[dict(name="x", type="text", values=[dict(label="New")])])
+    assert len(visible_changes(old, new)["after"]) == 1

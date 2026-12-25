@@ -17,6 +17,21 @@ function accumulate(){
 document.addEventListener("visibilitychange",accumulate);
 window.addEventListener("blur",accumulate);
 window.addEventListener("focus",accumulate);
+function changeList(diff){
+  if(diff.unavailable)return node("p","上一版无法核实，请逐题核对本版。");
+  const section=node("details","");
+  section.append(node("summary","与第 "+diff.previous+" 版对比 · 旧版独有 "+diff.before.length+" · 本版独有 "+diff.after.length+(diff.notices_changed?" · 声明有变化":"")+(diff.incomplete?" · 对比不完整":"")));
+  section.append(node("p","修改过的题目会在两边各列一次。仅比较可显示的内容，请重新核对本版。"));
+  for(const [label,items] of [["旧版",diff.before],["本版",diff.after]]){
+    for(const q of items){
+      section.append(node("p",label+" · "+q.group+" · "+(q.required?"必填":"选填")+" · "+q.label));
+      for(const f of q.fields)section.append(node("pre",f.name+" · "+f.type+(f.values.length?" "+JSON.stringify(f.values):"")))
+    }
+  }
+  if(diff.notices_changed)section.append(node("p","雇主声明有变化，请重新阅读。"));
+  if(diff.incomplete)section.append(node("p","存在未展示字段，无法完整比较。"));
+  return section
+}
 function applicationCheck(panel,r,ticket){
   if(r.source!=="greenhouse"||!feed.application_cache){
     panel.append(node("p",r.source==="greenhouse"?"未配置本机申请题缓存，请手动核对。":"此来源请手动核对申请题。"));
@@ -49,6 +64,7 @@ function applicationCheck(panel,r,ticket){
         node("small","已核对归档 "+view.draft+" · "+view.source_url),
         node("p","仅显示本机快照。请本人核对官网最新题目、声明和 PDF，手动填写并提交。"));
       if(view.omitted)report.append(node("p","部分附加字段未显示，请本人核对官网原文。"));
+      if(view.changes)report.append(changeList(view.changes));
       const count=view.questions.filter(flagged).length;
       report.append(node("p","本人跟进 "+count+" · 标记不改变必填待核状态，也不表示同意。"));
       for(const [mode,label] of [["all","查看全部"],["required","只看必填待核"],["flagged","只看跟进"]]){

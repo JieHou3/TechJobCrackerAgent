@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from collections import Counter
 from contextlib import closing, nullcontext
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
@@ -269,6 +270,60 @@ def _summary(form, job, endpoint):
         omitted=omitted,
         pending_required=pending,
     )
+
+
+def visible_changes(previous, current):
+    def entries(summary):
+        for q in summary["questions"]:
+            item = {field: q[field] for field in ("group", "label", "required", "fields")}
+            yield json.dumps(item, sort_keys=True, allow_nan=False)
+
+    before, after = (Counter(entries(view)) for view in (previous, current))
+    return dict(
+        previous=previous["version"],
+        before=[json.loads(k) for k in (before - after).elements()],
+        after=[json.loads(k) for k in (after - before).elements()],
+        notices_changed=previous["notices"] != current["notices"],
+        incomplete=previous["omitted"] or current["omitted"],
+    )
+
+
+def _hidden_attributes(packet):
+    for question in packet["questions"]:
+        if question.keys() - {"key", "group", "label", "required", "fields"}:
+            return True
+        if any(field.keys() - {"name", "type", "values"} for field in question["fields"]):
+            return True
+    return False
+
+
+def previous_changes(db, job, current):
+    if current["version"] == 1:
+        return None
+    try:
+        row = _row(db, job.id, current["version"] - 1)
+        if row is None:
+            return {"unavailable": True}
+        packet = _packet(db, row)
+        previous = _summary(packet, job, _cache_endpoint(job))
+        json.dumps(previous, ensure_ascii=False, allow_nan=False).encode()
+        latest = _row(db, job.id, current["version"])
+        if latest is None:
+            return {"unavailable": True}
+        diff = visible_changes(previous, current)
+        diff["incomplete"] |= _hidden_attributes(packet) or _hidden_attributes(json.loads(latest["data"]))
+        return diff
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        AttributeError,
+        RecursionError,
+        OverflowError,
+        sqlite3.OperationalError,
+    ):
+        return {"unavailable": True}
 
 
 def saved(store: Store, job_id: str, version: int | None = None) -> dict:

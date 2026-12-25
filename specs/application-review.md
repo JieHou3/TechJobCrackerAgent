@@ -28,3 +28,6 @@ Filter the visible snapshot by unresolved required questions or personal follow-
 
 ## P5f Personal review decisions
 In the isolated public-question workbench only, allow explicit local decisions per verified question: ready for manual entry, skip optional, or return to review. Reject required skips, duplicates, unknown fields and stale revisions or snapshots. Show timestamps and recompute pending required counts. Keep reminders independent. A changed posting or form starts fresh. No answer text, consent, submission or network calls. External caches remain read-only.
+
+## P5g Form comparison
+In isolated review mode, compare the current verified posting against its immediately preceding local version. Show unmatched previous and current question wording, group, required status, fields and options, preserving duplicate counts and ignoring question order. Highlight changed notices and incomplete comparisons. Only expose allowed display fields. Missing, invalid or mismatched history gives an unavailable message, never old data or approval. Keep decisions and reminders tied to the current snapshot. No additional provider requests.
