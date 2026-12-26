@@ -1076,3 +1076,6 @@ data/local/form-fill/
 
 - 范围问题都已定（决定 25、26）。
 - 6.1 的可行性验证可能推翻录制的触发方式（4.2、4.3：`checkpoint` 加后台读页补录）和重放以哪种做法为主（6.4）。推翻时改写对应的正文，原因记进决定记录。
+
+## P5i Offline rehearsal
+A test-only single-page synthetic Greenhouse-style fixture exercises deterministic approved inputs in an isolated offline browser without any applicant credentials. Match posting and form revision. Preserve existing values, skip all unresolved fields, stop on hazards, never submit or navigate, and verify checkpoints with the existing readback adapter. This does not enable live form automation.

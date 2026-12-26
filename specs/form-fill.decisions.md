@@ -674,3 +674,5 @@
 ## 2026-11-09 决定 44：未完成申请优先恢复，一次重开指令不能无限复用
 
 用户要求减少重复操作。原有“上次卡住即可再次 start”与 /apply 的只填重填路径会重复建立浏览器流程。按总决定 41 实施连续性保护：已有访问先恢复原页；重新开始需要绑定最新访问的来源和原因，一次有效；原页无法验证时保留阻塞。每次接续独立保存证据，旧 /apply 只填仍不提交。代价是无法确认历史记录时保守停下，不能靠重复新开页推进。具体行为和验收见 [apply-continuity.md](apply-continuity.md)。
+
+P5i. Exercise the fill boundary with a synthetic fixture and mock-only inputs. No profile, website, live connector, model, shell or submission capability is added to the filling agent.
