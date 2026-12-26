@@ -158,11 +158,14 @@ function reviews(panel,r,d){
       if(feed.drafts){
         const make=node("button","生成定制简历 · 本机 PDF");
         const result=node("div","");
-        make.onclick=async()=>{
+        const resume=node("button","继续上次申请");
+        async function openDraft(saved,name){
+          if(make.disabled)return;
+          resume.disabled=true;
           make.disabled=true;result.textContent="正在核对经历与岗位版本…";
           try{
-            const res=await fetch("/draft",{method:"POST",headers:{"Content-Type":"application/json","X-Inbox":feed.token},
-              body:JSON.stringify({post:r.post,version:r.version})});
+            const res=await fetch(saved?"/reopen":"/draft",{method:"POST",headers:{"Content-Type":"application/json","X-Inbox":feed.token},
+              body:JSON.stringify({post:r.post,version:r.version,name,expected:saved?r.seq:undefined})});
             if(!res.ok)throw Error();
             const d=await res.json();
             const pdf=node("button","复核并下载待审 PDF ↓");
@@ -185,11 +188,34 @@ function reviews(panel,r,d){
               node("p","项目词命中 · "+([...new Set(Object.values(d.matches).flat())].join(", ")||"仅方向匹配")),
               node("p","待核词（未作为新经历添加） · "+(d.missing.join(", ")||"无词表缺口")),
               node("small","需本人复核 · "+d.archive));
+            if(d.archives?.length>1){
+              const choices=node("select","");
+              choices.setAttribute("aria-label","切换归档");
+              for(const id of d.archives)option(choices,id,id);
+              choices.value=d.ticket.split(".")[0];
+              choices.onchange=()=>openDraft(true,choices.value);
+              result.append(node("small","切换归档（UTC）"),choices)
+            }
             applicationCheck(result,r,d.ticket);
-          }catch{result.textContent="未生成。请核对岗位版本、底稿方向是否明确、匹配证据及单页编译。"}
-          finally{make.disabled=false}
+          }catch{
+            result.textContent=saved?"所选归档无法核验。请另选一份或重新生成。":"未生成。请核对岗位版本、底稿方向是否明确、匹配证据及单页编译。";
+            if(saved){
+              try{
+                const list=await fetch("/archives",{method:"POST",headers:{"Content-Type":"application/json","X-Inbox":feed.token},
+                  body:JSON.stringify({post:r.post,version:r.version,expected:r.seq})});
+                if(list.ok)for(const id of (await list.json()).archives){
+                  const retry=node("button","核验归档 "+id);
+                  retry.onclick=()=>openDraft(true,id);
+                  result.append(retry)
+                }
+              }catch{result.append(node("p","归档清单不可用。"))}
+            }
+          }
+          finally{make.disabled=false;resume.disabled=false}
         };
-        panel.append(make,result)
+        make.onclick=()=>openDraft(false);
+        resume.onclick=()=>openDraft(true);
+        panel.append(resume,make,result)
       }
     }
     const box=node("div","");box.className="bar";

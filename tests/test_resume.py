@@ -92,6 +92,25 @@ def test_archive(tmp_path, monkeypatch, newline):
     assert "pdf" not in result
     payload = dict(post="a", version="v1", ticket=result["ticket"])
 
+    with monkeypatch.context() as offline:
+        offline.setattr(draft, "compile_pdf", lambda _: pytest.fail("Unexpected rebuild"))
+        restarted = b"fresh session"
+        resumed = draft.reopen(tmp_path, "a", "v1", digest, restarted)
+        assert resumed["archive"] == result["archive"] and resumed["ticket"] != result["ticket"]
+        with pytest.raises(ValueError):
+            draft.download(tmp_path, payload, digest, restarted)
+        assert draft.download(tmp_path, dict(payload, ticket=resumed["ticket"]), digest, restarted)["pdf"]
+        assert len(resumed["archives"]) == 3
+        assert (
+            draft.reopen(tmp_path, "a", "v1", digest, key, first["ticket"].split(".")[0])["archive"] == first["archive"]
+        )
+        with pytest.raises(ValueError):
+            draft.reopen(tmp_path, "a", "v1", digest, key, "../outside")
+        offline.setitem(job, "review_seq", 2)
+        with pytest.raises(ValueError):
+            draft.reopen(tmp_path, "a", "v1", digest, key)
+    assert len(list((tmp_path / "drafts").rglob("resume.pdf"))) == 3
+
     def download():
         return draft.download(tmp_path, payload, digest, key)
 
@@ -126,6 +145,8 @@ def test_archive(tmp_path, monkeypatch, newline):
             download()
         changed.write_bytes(original)
     pdf.write_bytes(b"replaced")
+    with pytest.raises(ValueError):
+        draft.reopen(tmp_path, "a", "v1", digest, key)
     with pytest.raises(ValueError):
         download()
     pdf.write_bytes(b"synthetic")

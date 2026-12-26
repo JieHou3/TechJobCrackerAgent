@@ -34,3 +34,6 @@ In isolated review mode, compare the current verified posting against its immedi
 
 ## P5h.1 Missing conditions and comparison
 Warn on any form version when question or field attributes are withheld. Personal marks do not clear this warning. Compare nested questions within each compliance section without order, preserving duplicates, section membership and option order.
+
+## P5h.2 Resume archived preparation
+Record checksums for newly generated local drafts. A reviewer can resume the latest or an explicitly selected archive for the same active preparation and library after reopening the page or server. Verify every file and issue a fresh session ticket. Never trust browser paths or unregistered files. Do not compile on resume.

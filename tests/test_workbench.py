@@ -636,6 +636,7 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                     seq = save(state, r)["seq"]
                     t = cli.post("/draft", json=ids).json()["ticket"]
                     data = dict(**ids, ticket=t)
+                    assert cli.post("/reopen", json=dict(ids, expected=seq + 1)).status_code == 409
                     assert cli.post(endpoint, json=data | dict(url="https://invalid.example")).status_code == 409
                     assert cli.post("/application-check", json=data).status_code == 409 and not requests
                     assert cli.post(endpoint, json=data).status_code == 200
@@ -715,6 +716,24 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                         page.goto(url)
                         page.select_option("#queue", "prepare")
                         page.get_by_text("生成定制简历", exact=False).click()
+                        page.get_by_text("复核并下载待审 PDF", exact=False).wait_for()
+                        total = len(list(state.glob("drafts/*/*/resume.pdf")))
+                        page.reload()
+                        page.select_option("#queue", "prepare")
+                        page.get_by_text("继续上次申请", exact=True).click()
+                        page.get_by_text("复核并下载待审 PDF", exact=False).wait_for()
+                        previous = set(state.glob("drafts/*/*/resume.pdf"))
+                        page.get_by_text("生成定制简历", exact=False).click()
+                        page.get_by_text("复核并下载待审 PDF", exact=False).wait_for()
+                        (newest,) = set(state.glob("drafts/*/*/resume.pdf")) - previous
+                        newest.write_bytes(b"damaged")
+                        page.get_by_text("继续上次申请", exact=True).click()
+                        page.get_by_text("所选归档无法核验", exact=False).wait_for()
+                        assert page.get_by_text("复核并下载待审 PDF", exact=False).count() == 0
+                        page.get_by_text("核验归档 " + t.split(".")[0], exact=True).click()
+                        page.get_by_text("复核并下载待审 PDF", exact=False).wait_for()
+                        total += 1
+                        assert len(list(state.glob("drafts/*/*/resume.pdf"))) == total
                         page.get_by_text("核对本机申请题与附件").click()
                         page.get_by_text("只看必填待核", exact=True).click()
                         page.get_by_text("<img> Synthetic question", exact=False).click()

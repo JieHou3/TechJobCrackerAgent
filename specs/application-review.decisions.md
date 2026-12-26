@@ -21,3 +21,5 @@
 11. Compare visible questions as multisets instead of inferring identity by row number. A reworded question appears on each side. Comparison is display-only and outside the snapshot fingerprint so existing decisions survive an upgrade.
 
 12. Keep display warnings outside the existing snapshot fingerprint. Normalize only the comparison copy of nested compliance questions to avoid spurious notice changes.
+
+13. Keep trusted output hashes outside draft folders, in private workbench state. Scope the index to posting, version, preparation and library. Preserve legacy files for manual inspection without promoting them.

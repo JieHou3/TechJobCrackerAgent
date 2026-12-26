@@ -214,6 +214,8 @@ def server(
                 not in (
                     "/review",
                     "/draft",
+                    "/reopen",
+                    "/archives",
                     "/attachment",
                     "/application-check",
                     "/application-follow-up",
@@ -279,19 +281,40 @@ def server(
                     from .resume_draft import download
 
                     result = download(state, payload, resume_digest, draft_secret)
-                elif self.path == "/draft":
+                elif self.path in ("/draft", "/reopen", "/archives"):
                     import subprocess
 
-                    from .resume_draft import generate
+                    from .resume_draft import archives, generate, reopen
+
+                    if self.path != "/draft":
+                        if not isinstance(payload, dict) or type(payload.get("expected")) is not int:
+                            raise ValueError
+                        expected = payload.pop("expected")
 
                     if (
                         not isinstance(payload, dict)
-                        or set(payload) != {"post", "version"}
+                        or (
+                            set(payload) != {"post", "version"}
+                            and not (self.path == "/reopen" and set(payload) == {"post", "version", "name"})
+                        )
                         or not all(isinstance(v, str) for v in payload.values())
                     ):
                         raise ValueError
                     try:
-                        result = generate(state, payload["post"], payload["version"], resume_digest, draft_secret)
+                        if self.path == "/archives":
+                            result = archives(state, payload["post"], payload["version"], resume_digest, expected)
+                        elif self.path == "/reopen":
+                            result = reopen(
+                                state,
+                                payload["post"],
+                                payload["version"],
+                                resume_digest,
+                                draft_secret,
+                                payload.get("name"),
+                                expected,
+                            )
+                        else:
+                            result = generate(state, payload["post"], payload["version"], resume_digest, draft_secret)
                     except (KeyError, TypeError, subprocess.TimeoutExpired):
                         return self.reply(None, code=409)
                 else:

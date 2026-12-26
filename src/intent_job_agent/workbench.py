@@ -13,6 +13,8 @@ DDL = """
 CREATE TABLE IF NOT EXISTS question_decisions(
     snapshot TEXT,question TEXT,revision INTEGER,disposition TEXT NOT NULL,at TEXT NOT NULL,
     PRIMARY KEY(snapshot,question,revision));
+CREATE TABLE IF NOT EXISTS draft_registry(
+    name TEXT PRIMARY KEY,post TEXT,version TEXT,seq INTEGER,digest TEXT,checksum TEXT);
 CREATE TABLE IF NOT EXISTS question_flags(
     snapshot TEXT,question TEXT,revision INTEGER,flag INTEGER,at TEXT,
     PRIMARY KEY(snapshot,question,revision));

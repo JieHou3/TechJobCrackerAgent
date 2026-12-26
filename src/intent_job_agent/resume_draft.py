@@ -8,11 +8,13 @@ import re
 import shutil
 import subprocess
 import tempfile
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 from .resume_match import match, verified
+from .workbench import private
 from .workbench_prep import packet
 
 
@@ -131,7 +133,6 @@ def generate(state, post, version, digest, secret):
     if not job:
         raise ValueError("Refresh review")
     library, info, text = render(state, job, digest)
-    track = info["track"]
     parent = archive_parent(state, post, job)
     parent.mkdir(parents=True, exist_ok=True)
     target = parent / (datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:10])
@@ -151,7 +152,53 @@ def generate(state, post, version, digest, secret):
             (bundle / filename).write_bytes(json.dumps(content, ensure_ascii=False, indent=2).encode())
         bundle.rename(target)
     checksum = hashlib.sha256(pdf).hexdigest()
-    mac = signature(secret, post, version, job, digest, target.name, checksum)
+    with closing(private(state, False)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if packet(state, post, version) != job:
+            raise ValueError("Preparation changed")
+        db.execute(
+            "INSERT INTO draft_registry VALUES(?,?,?,?,?,?)",
+            (target.name, post, version, job["review_seq"], digest, checksum),
+        )
+    return _result(target, info, signature(secret, post, version, job, digest, target.name, checksum), checksum)
+
+
+def _registered(state, post, version, digest, expected):
+    job = packet(state, post, version)
+    if not job or (expected is not None and expected != job["review_seq"]):
+        raise ValueError("No current preparation")
+    with closing(private(state)) as db:
+        rows = db.execute(
+            """SELECT name,checksum FROM draft_registry
+          WHERE post=? AND version=? AND seq=? AND digest=? ORDER BY rowid DESC""",
+            (post, version, job["review_seq"], digest),
+        ).fetchall()
+    if not rows:
+        raise ValueError("No registered draft")
+    return job, dict(rows)
+
+
+def archives(state, post, version, digest, expected):
+    _, records = _registered(state, post, version, digest, expected)
+    return {"archives": [n for n in records if re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{10}", n)]}
+
+
+def reopen(state, post, version, digest, secret, name=None, expected=None):
+    job, records = _registered(state, post, version, digest, expected)
+    if name is None:
+        name = next(iter(records))
+    if name not in records or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{10}", name):
+        raise ValueError("Unknown draft")
+    checksum = records[name]
+    mac = signature(secret, post, version, job, digest, name, checksum)
+    payload = dict(post=post, version=version, ticket=f"{name}.{checksum}.{mac}")
+    verified_attachment(state, payload, digest, secret)
+    _, info, _ = render(state, job, digest)
+    return _result(archive_parent(state, post, job) / name, info, mac, checksum) | {"archives": list(records)}
+
+
+def _result(target, info, mac, checksum):
+    track = info["track"]
     return dict(
         archive=str(target),
         track=track,
