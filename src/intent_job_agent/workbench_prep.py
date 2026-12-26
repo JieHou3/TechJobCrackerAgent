@@ -134,7 +134,11 @@ def _joint_check(state, payload, digest, secret, cache, *, recheck=False):
 
 
 def _snapshot(prepared, payload, summary):
-    scope = [prepared["post"], prepared["version"], summary]
+    # P5h display-only warnings must not reset existing decisions on the same form.
+    identity = summary.copy()
+    if identity.pop("extra_warning", False):
+        identity["omitted"] = False
+    scope = [prepared["post"], prepared["version"], identity]
     stamp = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
     return summary | {"draft": payload["ticket"].split(".")[0], "snapshot": stamp}
 

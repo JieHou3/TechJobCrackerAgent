@@ -19,3 +19,5 @@
 10. Keep personal decisions separate from provider history and keyed to the same immutable snapshot as reminders. This preserves reminders during local corrections and avoids changing the external cache contract. Use the existing joint check and a serialized transaction.
 
 11. Compare visible questions as multisets instead of inferring identity by row number. A reworded question appears on each side. Comparison is display-only and outside the snapshot fingerprint so existing decisions survive an upgrade.
+
+12. Keep display warnings outside the existing snapshot fingerprint. Normalize only the comparison copy of nested compliance questions to avoid spurious notice changes.

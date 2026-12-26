@@ -261,15 +261,30 @@ def _summary(form, job, endpoint):
             raise InvariantError("Invalid review history")
         q.update(revision=event["revision"], disposition=status)
     pending = sum(q["required"] and q["disposition"] == "needs_review" for q in questions.values())
+    hidden = not omitted and _hidden_attributes(form)
     return dict(
         version=form["version"],
         saved_at=form["saved_at"],
         source_url=form["source_url"],
         questions=list(questions.values()),
         notices=notices,
-        omitted=omitted,
+        omitted=omitted or hidden,
+        **({"extra_warning": True} if hidden else {}),
         pending_required=pending,
     )
+
+
+def _comparable(notices):
+    sections = notices.get("compliance")
+    if not isinstance(sections, list):
+        return json.dumps(notices, sort_keys=True, allow_nan=False)
+
+    def section(value):
+        if not isinstance(value, dict) or not isinstance(value.get("questions"), list):
+            return value
+        return dict(value, questions=sorted(value["questions"], key=lambda q: json.dumps(q, sort_keys=True)))
+
+    return json.dumps(dict(notices, compliance=[section(v) for v in sections]), sort_keys=True, allow_nan=False)
 
 
 def visible_changes(previous, current):
@@ -283,7 +298,7 @@ def visible_changes(previous, current):
         previous=previous["version"],
         before=[json.loads(k) for k in (before - after).elements()],
         after=[json.loads(k) for k in (after - before).elements()],
-        notices_changed=previous["notices"] != current["notices"],
+        notices_changed=_comparable(previous["notices"]) != _comparable(current["notices"]),
         incomplete=previous["omitted"] or current["omitted"],
     )
 
@@ -307,12 +322,7 @@ def previous_changes(db, job, current):
         packet = _packet(db, row)
         previous = _summary(packet, job, _cache_endpoint(job))
         json.dumps(previous, ensure_ascii=False, allow_nan=False).encode()
-        latest = _row(db, job.id, current["version"])
-        if latest is None:
-            return {"unavailable": True}
-        diff = visible_changes(previous, current)
-        diff["incomplete"] |= _hidden_attributes(packet) or _hidden_attributes(json.loads(latest["data"]))
-        return diff
+        return visible_changes(previous, current)
     except (
         ValueError,
         KeyError,

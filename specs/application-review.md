@@ -31,3 +31,6 @@ In the isolated public-question workbench only, allow explicit local decisions p
 
 ## P5g Form comparison
 In isolated review mode, compare the current verified posting against its immediately preceding local version. Show unmatched previous and current question wording, group, required status, fields and options, preserving duplicate counts and ignoring question order. Highlight changed notices and incomplete comparisons. Only expose allowed display fields. Missing, invalid or mismatched history gives an unavailable message, never old data or approval. Keep decisions and reminders tied to the current snapshot. No additional provider requests.
+
+## P5h.1 Missing conditions and comparison
+Warn on any form version when question or field attributes are withheld. Personal marks do not clear this warning. Compare nested questions within each compliance section without order, preserving duplicates, section membership and option order.

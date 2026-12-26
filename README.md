@@ -132,3 +132,6 @@ Python 处理领域逻辑，SQLite 保存岗位、偏好版本和操作记录，
 使用细节见[使用指南](docs/usage.md)，需求见[产品规格](spec.md)。想提 issue 或 PR，请先看[贡献指南](CONTRIBUTING.md)；完整的开发约定在 [CLAUDE.md](CLAUDE.md)。
 
 采用 AGPL-3.0-only 许可证。岗位发现与投递复用 [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot)，来源说明见 [NOTICE.md](NOTICE.md)。
+
+### Isolated question review (P5h.1)
+Launch the workbench with `--review --resume-library-sha256 <trusted-library-sha256> --public-questions` alongside the pilot source and private state arguments. Do not combine with `--application-cache`. Only the explicit online button fetches questions. Check all conditions on the official form even after local review. No submission.

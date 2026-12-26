@@ -231,3 +231,52 @@ def test_cached_display_limits_metadata(scenario, tmp_path):
     assert view["notices"]["data_compliance"] == [{"requires_retention_consent": True}]
     assert view["omitted"]
     assert view["questions"][0]["fields"][0]["values"] == [{"label": "No", "value": 0}]
+
+
+@pytest.mark.parametrize("field", [False, True])
+def test_initial_hidden_condition(scenario, tmp_path, field):
+    from intent_job_agent.application_review import cached_summary
+
+    box, job, response, _ = scenario
+    q = response["form"]["questions"][0]
+    target = q["fields"][0] if field else q
+    target["description"] = "PRIVATE_CONDITION"
+    box.prepare_application_review(job.id)
+    view = cached_summary(tmp_path / "agent.sqlite", job)
+    assert view["omitted"] and "PRIVATE_CONDITION" not in str(view)
+
+
+def test_compliance_question_order():
+    from intent_job_agent.application_review import visible_changes
+
+    a = dict(label="one", values=[1, 2])
+    b = dict(label="two")
+
+    def view(items):
+        return dict(
+            questions=[], notices={"compliance": [dict(title="Notice", questions=items)]}, omitted=False, version=1
+        )
+
+    old = view([a, b, a])
+    assert not visible_changes(old, view([b, a, a]))["notices_changed"]
+    assert visible_changes(old, view([a, b]))["notices_changed"]
+    assert visible_changes(old, view([a, b, dict(a, values=[2, 1])]))["notices_changed"]
+    assert old == view([a, b, a])
+    assert visible_changes(view([dict(a, values=[0, False])]), view([dict(a, values=[False, 0])]))["notices_changed"]
+    swapped = view([a, b])
+    swapped["notices"]["compliance"].append(dict(title="Other", questions=[a]))
+    assert visible_changes(old, swapped)["notices_changed"]
+
+
+def test_extra_condition_warning_does_not_reset_existing_personal_history():
+    from intent_job_agent.workbench_prep import _snapshot
+
+    prepared = dict(post="test", version="v1")
+    payload = dict(ticket="draft.synthetic")
+    old = dict(omitted=False, version=1)
+    new = dict(old, omitted=True, extra_warning=True)
+    assert _snapshot(prepared, payload, old)["snapshot"] == _snapshot(prepared, payload, new)["snapshot"]
+    assert new["omitted"]
+    assert (
+        _snapshot(prepared, payload, dict(new, version=2))["snapshot"] != _snapshot(prepared, payload, old)["snapshot"]
+    )

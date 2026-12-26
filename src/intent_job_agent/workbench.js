@@ -63,7 +63,7 @@ function applicationCheck(panel,r,ticket){
       report.replaceChildren(node("p","本机题目版本 "+view.version+" · "+fmt(view.saved_at)+" · 必填待核 "+view.pending_required),
         node("small","已核对归档 "+view.draft+" · "+view.source_url),
         node("p","仅显示本机快照。请本人核对官网最新题目、声明和 PDF，手动填写并提交。"));
-      if(view.omitted)report.append(node("p","部分附加字段未显示，请本人核对官网原文。"));
+      if(view.omitted)report.append(node("p","仍需官网核对：部分条件或字段未显示。即使待核为零，也请逐题查看官网原文。"));
       if(view.changes)report.append(changeList(view.changes));
       const count=view.questions.filter(flagged).length;
       report.append(node("p","本人跟进 "+count+" · 标记不改变必填待核状态，也不表示同意。"));
