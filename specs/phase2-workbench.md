@@ -81,3 +81,6 @@ Telegram 使用进程环境 TECHJOB_BOT_TOKEN、TECHJOB_CHAT_ID 与 --confirm-ch
 工作台独立只读页 /development 只读取显式指定的本机状态快照。定时采样与求职流程隔离，只读取结构化开发里程碑、Codex 300 分钟窗口和本机调度信息。无模型调用，不启动开发、采集或申请。任务按固定名称单实例安装，保持普通用户权限。
 切片、阶段、进度更新时间、测试计数、固定仓库 CI 编号及结论、采样时间与有效期、余量与重置、下次实际计划唤醒各自显示。时间为太平洋时间。只认匹配本机接力动作且启用的未来计划，多个冲突或无法查询显示未知，重置不产生唤醒。
 运行需要匹配的在跑任务和新鲜进度，丢失运行证据显示失联。完成和暂停取显式记录，新接力缺进度或无法判定时显示未知。采样过期撤下实时值。手机私有只读文本按同一白名单生成，注明有效期，禁止自由文本、日志、会话信息和业务数据。
+
+## P2.11a Private operations snapshot
+An opt-in sampler reads the pilot source and inbox without writing either. Publish a fixed JobHealth.txt in an existing private output directory. Report sample and expiry time, actual source completion and last scheduled check, observer pulse, per-source lag, proposed and attempted notices and existing sanitized development telemetry. Stale, missing and inconsistent evidence must not look healthy. No posting content, identifiers, account details, delivery or model calls.

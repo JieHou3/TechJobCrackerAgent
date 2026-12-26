@@ -56,3 +56,5 @@ Phase 1 的更新时间、最近发布及本机首见都不证明原始发布时
 
 ## P2.9
 开发进度与岗位采集有独立生命周期。显式里程碑避免解析会话和岗位日志，固定字段重建输出及链接。任务运行与进度时间联合判断，避免采样器在线被误看成开发在线。手机静态预览不执行脚本，显示截止时间供离线判断。
+
+P2.11a. A running process can stop making progress. Use a separate periodic reader, compare each source to its own completed run and report pulse age even when the queue is empty. Keep existing development snapshot timestamps and use atomic output.

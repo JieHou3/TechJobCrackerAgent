@@ -30,3 +30,5 @@ development:
   heartbeat_minutes: 25
 
 question_timeout: 12
+
+health_pulse_minutes: 5
