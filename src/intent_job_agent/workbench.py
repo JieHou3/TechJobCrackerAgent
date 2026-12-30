@@ -10,6 +10,9 @@ from pathlib import Path
 from .workbench_evidence import refresh
 
 DDL = """
+CREATE TABLE IF NOT EXISTS rehearsals(
+    id TEXT PRIMARY KEY, draft TEXT NOT NULL, template TEXT NOT NULL, status TEXT NOT NULL,
+    started TEXT NOT NULL, finished TEXT, report TEXT);
 CREATE TABLE IF NOT EXISTS question_decisions(
     snapshot TEXT,question TEXT,revision INTEGER,disposition TEXT NOT NULL,at TEXT NOT NULL,
     PRIMARY KEY(snapshot,question,revision));

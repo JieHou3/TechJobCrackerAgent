@@ -84,3 +84,7 @@ Telegram 使用进程环境 TECHJOB_BOT_TOKEN、TECHJOB_CHAT_ID 与 --confirm-ch
 
 ## P2.11a Private operations snapshot
 An opt-in sampler reads the pilot source and inbox without writing either. Publish a fixed JobHealth.txt in an existing private output directory. Report sample and expiry time, actual source completion and last scheduled check, observer pulse, per-source lag, proposed and attempted notices and existing sanitized development telemetry. Stale, missing and inconsistent evidence must not look healthy. No posting content, identifiers, account details, delivery or model calls.
+
+## P5j · 本机合成演练与复核
+仅允许当前已登记的 Greenhouse 准备记录。开始和取回报告都要验证当前会话票据、准备序号、岗位、版本和材料摘要。真实岗位和 PDF 仅用于本机校验，浏览器仅能运行内置的离线合成页面、合成人物、合成 PDF，绝不打开申请链接或提交。五项回读验证，担保、毕业和声明留人工。禁止把演练报告算作真实填表或投递。
+按准备记录、附件、演练版本保留本地运行编号、时间、步骤、逐项来源与回读状态，不存答案、票据或 PDF。成功复核后再次打开只读原报告，锁忙拒绝并发。异常退出的临时浏览器不保留，下一次显式演练重新核验后使用全新空白合成页，保留上次中断记录。未通过核验不得显示成功。

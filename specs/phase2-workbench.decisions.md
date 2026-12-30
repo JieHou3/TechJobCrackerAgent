@@ -58,3 +58,6 @@ Phase 1 的更新时间、最近发布及本机首见都不证明原始发布时
 开发进度与岗位采集有独立生命周期。显式里程碑避免解析会话和岗位日志，固定字段重建输出及链接。任务运行与进度时间联合判断，避免采样器在线被误看成开发在线。手机静态预览不执行脚本，显示截止时间供离线判断。
 
 P2.11a. A running process can stop making progress. Use a separate periodic reader, compare each source to its own completed run and report pulse age even when the queue is empty. Keep existing development snapshot timestamps and use atomic output.
+
+## P5j · 2026-12-30
+P5i 的固定合成场景提升到本地服务，注入故障只存在测试代码。沿用工作台准备记录与附件校验、表单 readback，不调用真实表单执行器。恢复单位是已核验的完整报告。临时页不存在可安全恢复的部分状态，故中断后从空白演练重新开始。真实表单、上传、投递均不在本片范围。

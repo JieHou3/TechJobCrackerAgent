@@ -573,6 +573,9 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
         with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=form))) as mock:
             application_review.prepare(store, job, mock, 2, False)
         store.db.close()
+    else:
+        with closing(sqlite3.connect(pilot[0])) as db, db:
+            db.execute("UPDATE job_versions SET data=json_set(data,'$.tags',json_array())")
     wb.sync(*pilot)
     state = pilot[1]
     folder = state / "resume"
@@ -833,6 +836,19 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                 draft = client.post("/draft", json=ids).raise_for_status().json()
                 assert "pdf" not in draft
                 attachment = dict(**ids, ticket=draft["ticket"])
+                from intent_job_agent import rehearsal
+                from intent_job_agent.domain import InvariantError
+
+                def rehearsed(key):
+                    ticket = resume_draft.reopen(state, **ids, digest=digest, secret=key, expected=seq)["ticket"]
+                    return rehearsal.review(state, dict(**ids, ticket=ticket), digest, key)
+
+                if with_cache:
+                    verified = rehearsed(b"synthetic")
+                    assert verified["status"] == "awaiting_user" and verified == rehearsed(b"next-session")
+                else:
+                    with pytest.raises(InvariantError):
+                        rehearsed(b"synthetic")
                 assert client.post("/attachment", json=attachment).status_code == 200
                 check = client.post("/application-check", json=attachment)
                 if with_cache:
