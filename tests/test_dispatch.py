@@ -157,6 +157,26 @@ def test_recovery_restart(pilot, first, count):
     assert len(calls) == 1 and f"{count} candidates" in calls[0]
 
 
+def test_interrupted_recovery_waits_then_releases_on_same_slot_retry(pilot):
+    ready(pilot)
+    calls = []
+    alerts.cycle(*pilot, T)
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        db.execute(
+            "update discovery_ticks set state='running',missed_slots=5,report=json_object('run_id',2,'missed_slots',5)"
+        )
+    change(pilot, "a", 2)
+    for seconds in (5, 80):
+        alerts.cycle(*pilot, T + timedelta(seconds=seconds), fake(calls))
+    assert not calls
+    with closing(sqlite3.connect(pilot[0])) as db, db:
+        db.execute("create table discovery_tick_interruptions as select slot,report from discovery_ticks")
+        db.execute("update discovery_ticks set state='success',report=json_object('run_id',3)")
+    for seconds in (150, 220):
+        alerts.cycle(*pilot, T + timedelta(seconds=seconds), fake(calls))
+    assert len(calls) == 1
+
+
 def test_serial_recovery_leaves_previous_run_available(pilot):
     ready(pilot)
     calls = []

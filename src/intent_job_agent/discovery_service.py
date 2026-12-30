@@ -190,6 +190,7 @@ def _collect_locked(
     *,
     clock: Callable[[], datetime],
     http_client: httpx.Client,
+    scheduled_slot: str | None = None,
 ) -> dict:
     settings = store.settings
     data_dir = Path(settings.storage.data_dir)
@@ -198,7 +199,7 @@ def _collect_locked(
     if len({ledger.scope_key(spec) for spec in sources}) != len(sources):
         raise InvariantError("Duplicate board scope in the discovery configuration")
     ledger.migrate(store)
-    run = ledger.begin_run(store, sources, clock())
+    run = ledger.begin_run(store, sources, clock(), scheduled_slot=scheduled_slot)
     if sources:
         guard = Guard.local(data_dir, clock=lambda: clock().timestamp())
         identity_cache = ledger.IdentityCache(store)

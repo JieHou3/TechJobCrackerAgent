@@ -144,9 +144,18 @@ def scope_key(spec: BoardSpec) -> str:
     )
 
 
-def begin_run(store: Store, sources: list[BoardSpec], now: datetime) -> int:
+def begin_run(store: Store, sources: list[BoardSpec], now: datetime, *, scheduled_slot: str | None = None) -> int:
     with store.exclusive():
         run_id = store.db.execute("INSERT INTO discovery_runs (started_at) VALUES (?)", (stamp(now),)).lastrowid
+        if scheduled_slot is not None:
+            linked = store.db.execute(
+                """UPDATE discovery_ticks SET report=json_set(report,'$.run_id',?)
+                WHERE slot=? AND state='running' AND json_extract(report,'$.status')='running'
+                AND json_extract(report,'$.run_id') IS NULL""",
+                (run_id, scheduled_slot),
+            )
+            if linked.rowcount != 1:
+                raise InvariantError("Expected one unlinked active discovery tick")
         for index, spec in enumerate(sources):
             key = scope_key(spec)
             store.db.execute(

@@ -161,17 +161,21 @@ def sync(source: Path, state: Path, *, now=None, destination=None):
             if any(s not in sources or sources[s]["run"] < v for s, v in progress.items()):
                 raise ValueError("Source history rewound")
             tick = None
-            recovery = set()
+            recovery = {}
             if _has(src, "discovery_ticks"):
                 last = src.execute("""SELECT slot,state,finished_at,missed_slots FROM discovery_ticks
                     ORDER BY slot DESC LIMIT 1""").fetchone()
                 tick = dict(last) if last else None
-                recovery = {
-                    json.loads(r[0]).get("run_id")
-                    for r in src.execute(
-                        "SELECT report FROM discovery_ticks WHERE missed_slots>0 AND report IS NOT NULL"
-                    )
-                }
+                for slot, raw in src.execute(
+                    "SELECT slot,report FROM discovery_ticks WHERE missed_slots>0 "
+                    "AND state!='running' AND report IS NOT NULL"
+                ):
+                    recovery[json.loads(raw).get("run_id")] = slot
+                if _has(src, "discovery_tick_interruptions"):
+                    for slot, raw in src.execute("SELECT slot,report FROM discovery_tick_interruptions"):
+                        prior = json.loads(raw or "{}")
+                        if prior.get("missed_slots", 0) > 0:
+                            recovery[prior.get("run_id")] = slot
             waiting = set()
             if tick and tick["state"] == "running" and tick["missed_slots"] > 0:
                 # The scheduler serializes collection. Older runs may still be unconsumed.
@@ -234,10 +238,7 @@ def sync(source: Path, state: Path, *, now=None, destination=None):
             now = now or datetime.now(UTC)
             for run, slot in out.execute("""SELECT DISTINCT q.run,m.slot FROM outbox q
                 JOIN recovery_members m ON m.event_id=q.rowid WHERE q.status='held'""").fetchall():
-                if run not in recovery:
-                    continue
-                final = src.execute("SELECT report FROM discovery_ticks WHERE slot=?", (slot,)).fetchone()
-                if final and final[0] and json.loads(final[0]).get("run_id") == run:
+                if recovery.get(run) == slot:
                     batch, due = grouping(run, True, now)
                     out.execute(
                         "UPDATE outbox SET status='proposed',batch=?,due=? WHERE run=? AND status='held'",

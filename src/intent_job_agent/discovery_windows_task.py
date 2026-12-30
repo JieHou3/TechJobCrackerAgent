@@ -220,7 +220,8 @@ def manage(settings: Settings, operation: str, *, config: str, catalog: str | No
         raise InvariantError("Unsupported Windows discovery task operation")
     observed = _invoke(request)
     ticks = read_ticks(settings)
-    last = (ticks[0].get("runtime") or {}).get("fingerprint") if ticks else None
+    final = next((t for t in ticks if t["state"] not in {"running", "interrupted"}), {})
+    last = (final.get("runtime") or {}).get("fingerprint")
     matches = (
         bool(
             observed.get("enabled")

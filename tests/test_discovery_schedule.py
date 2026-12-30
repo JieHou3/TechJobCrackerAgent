@@ -133,3 +133,62 @@ def test_priority_plan_reports_unknown_and_overload(feed):
     assert capacity(boards, policy, {})["status"] == "unmeasured"
     cost = {samples.ledger.scope_key(BOARD): 601, samples.ledger.scope_key(SECOND): 30}
     assert capacity(boards, policy, cost)["status"] == "over_budget"
+
+
+@pytest.mark.parametrize("minutes", [0, 30, None])
+@pytest.mark.parametrize("committed", [0, 1, 2])
+def test_recover_scheduled_attempt(feed, monkeypatch, minutes, committed):
+    from intent_job_agent import discovery_store as ledger
+    from intent_job_agent.discovery_timing import evidence
+
+    feed.now = datetime(2026, 12, 11, 16, tzinfo=UTC)
+    start = ledger.stamp(feed.now)
+    feed.responses.update(synthetic=[posting(1)], **{"synthetic-second": [posting(2)]})
+    sources = [(BOARD, 30, True), (SECOND, 120, False)]
+    runtime = dict(expected="v", fingerprint="v")
+    db = feed.store.db
+
+    def tick():
+        return run_tick(
+            feed.store, sources, clock=lambda: feed.now, http_client=feed.client, runtime=runtime, wait=lambda _: None
+        )
+
+    original = ledger.ingest_result
+
+    def crash(*args, **kwargs):
+        if not committed:
+            raise KeyboardInterrupt
+        result = original(*args, **kwargs)
+        if db.execute("select count(*) from discovery_source_runs where status='complete'").fetchone()[0] == committed:
+            raise KeyboardInterrupt
+        return result
+
+    with monkeypatch.context() as m:
+        m.setattr(ledger, "ingest_result", crash)
+        with pytest.raises(KeyboardInterrupt):
+            tick()
+
+    def events():
+        return list(map(tuple, db.execute("select * from discovery_events where run_id=1")))
+
+    before = events()
+    if minutes is None:
+        runtime.update(expected="changed", fingerprint="changed")
+    feed.now += timedelta(minutes=minutes or 0)
+    with collection_lock(feed.store.path):
+        assert tick()["status"] == "busy"
+    assert ledger.discovery_status(db, 1)["status"] == "running"
+    assert tick()["status"] in {"success", "not_due"}
+    assert tick()["status"] == "duplicate_slot"
+    assert db.execute("select count(*) from discovery_tick_interruptions").fetchone()[0] == 1
+    run = ledger.discovery_status(db, 1)
+    assert run["finished_at"] and events() == before
+    assert [x["status"] for x in run["sources"]] == ["complete"] * committed + ["interrupted"] * (2 - committed)
+    intervals = {ledger.scope_key(b): i for b, i, _ in sources}
+    rows = evidence(db, start, ledger.stamp(feed.now + timedelta(minutes=1)), intervals)
+    assert len(rows) == 1 + bool(minutes)
+    if minutes is None:
+        assert rows[0][1] == "unknown"
+        return
+    assert rows[0][1] == "v"
+    assert list(rows[0][2].values()).count("complete") == (committed if minutes else 2)

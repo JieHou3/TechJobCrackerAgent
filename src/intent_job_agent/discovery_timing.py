@@ -90,6 +90,12 @@ def week(day, now, policy, intervals, events):
 
 def evidence(db, start, end, intervals):
     events = []
+    archived = defaultdict(list)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='discovery_tick_interruptions'").fetchone():
+        for slot, raw in db.execute(
+            "SELECT slot,report FROM discovery_tick_interruptions WHERE slot>=? AND slot<?", (start, end)
+        ):
+            archived[slot].append(json.loads(raw or "{}"))
     for slot, raw in db.execute("SELECT slot,report FROM discovery_ticks WHERE slot>=? AND slot<?", (start, end)):
         tick = json.loads(raw or "{}")
         runtime = tick.get("runtime", {})
@@ -99,5 +105,17 @@ def evidence(db, start, end, intervals):
         outcomes = dict(
             db.execute("SELECT scope,status FROM discovery_source_runs WHERE run_id=?", (tick.get("run_id"),))
         )
+        for prior in archived[slot]:
+            version = prior.get("runtime", {})
+            if prior.get("intervals") != intervals or not (
+                version.get("fingerprint") == version.get("expected") == fingerprint
+            ):
+                fingerprint = "unknown"
+                break
+            for (scope,) in db.execute(
+                "SELECT scope FROM discovery_source_runs WHERE run_id=? AND status='complete'",
+                (prior.get("run_id"),),
+            ):
+                outcomes[scope] = "complete"
         events.append((slot, fingerprint, outcomes))
     return events

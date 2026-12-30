@@ -100,25 +100,51 @@ def _due_boards(store: Store, sources: list[tuple[BoardSpec, int, bool]], slot: 
     return [item[-1] for item in ordered]
 
 
-def _begin_tick(store: Store, slot: datetime, now: datetime) -> int | None:
+def _recover_ticks(db, detected_at):
+    """Caller holds both the process-scoped collector lock and the write transaction."""
+    db.execute("""CREATE TABLE IF NOT EXISTS discovery_tick_interruptions (
+        slot TEXT NOT NULL, started_at TEXT NOT NULL, detected_at TEXT NOT NULL, report TEXT
+    )""")
+    for row in db.execute("SELECT * FROM discovery_ticks WHERE state='running'").fetchall():
+        report = json.loads(row["report"] or "{}")
+        db.execute(
+            "INSERT INTO discovery_tick_interruptions VALUES (?,?,?,?)",
+            (row["slot"], row["started_at"], detected_at, row["report"]),
+        )
+        if report.get("status") == "running" and report.get("slot") == row["slot"]:
+            run = report.get("run_id")
+            if run is not None:
+                db.execute(
+                    """UPDATE discovery_source_runs SET status='interrupted'
+                              WHERE run_id=? AND status='running'
+                              AND EXISTS (SELECT 1 FROM discovery_runs WHERE id=? AND finished_at IS NULL)""",
+                    (run, run),
+                )
+                db.execute(
+                    "UPDATE discovery_runs SET finished_at=? WHERE id=? AND finished_at IS NULL", (detected_at, run)
+                )
+            report.update(status="interrupted", error="interruption_detected_cause_unknown")
+        db.execute(
+            """UPDATE discovery_ticks SET state='interrupted',finished_at=?,report=? WHERE slot=?""",
+            (detected_at, json.dumps(report) if report else None, row["slot"]),
+        )
+
+
+def _begin_tick(store: Store, slot: datetime, now: datetime, initial: dict) -> int | None:
     key = ledger.stamp(slot)
     with store.exclusive():
         store.db.execute(SCHEMA)
+        _recover_ticks(store.db, ledger.stamp(now))
         existing = store.db.execute("SELECT * FROM discovery_ticks WHERE slot=?", (key,)).fetchone()
         if existing and existing["state"] not in {"running", "interrupted"}:
             return None
-        store.db.execute(
-            """UPDATE discovery_ticks SET state='interrupted',finished_at=?
-               WHERE state='running' AND slot<>?""",
-            (ledger.stamp(now), key),
-        )
         last = store.db.execute("SELECT max(slot) FROM discovery_ticks WHERE slot < ?", (key,)).fetchone()[0]
         missed = _missed_slots(last, slot, store.settings.discovery.schedule)
         store.db.execute(
-            """INSERT INTO discovery_ticks VALUES (?,'running',?,NULL,?,NULL)
+            """INSERT INTO discovery_ticks VALUES (?,'running',?,NULL,?,?)
                ON CONFLICT(slot) DO UPDATE SET state='running',started_at=excluded.started_at,
-               finished_at=NULL,report=NULL""",
-            (key, ledger.stamp(now), missed),
+               finished_at=NULL,report=excluded.report""",
+            (key, ledger.stamp(now), missed, json.dumps(initial | dict(missed_slots=missed))),
         )
         return missed
 
@@ -163,22 +189,22 @@ def run_tick(
         if not acquired:
             return {"status": "busy", "slot": key}
         ledger.migrate(store)
-        missed = _begin_tick(store, slot, now)
+        initial = dict(slot=key, status="running")
+        if runtime:
+            initial.update(runtime=runtime, intervals={ledger.scope_key(b): i for b, i, _ in sources})
+        missed = _begin_tick(store, slot, now, initial)
         if missed is None:
             return {"status": "duplicate_slot", "slot": key}
         boards = _due_boards(store, sources, slot)
-        report = {"slot": key, "missed_slots": missed, "due": len(boards), "deferred": 0, "status": "not_due"}
+        report = initial | {"missed_slots": missed, "due": len(boards), "deferred": 0, "status": "not_due"}
         high_keys = {ledger.scope_key(spec) for spec, _, high in sources if high}
         n_high = sum(ledger.scope_key(spec) in high_keys for spec in boards)
         report.update(due_high=n_high, due_regular=len(boards) - n_high)
-        if runtime:
-            report["runtime"] = runtime
-            report["intervals"] = {ledger.scope_key(board): minutes for board, minutes, _ in sources}
         budget = RequestBudget(policy, monotonic, wait)
         if boards:
             token = FETCH_PREFLIGHT.set(budget)
             try:
-                run = _collect_locked(store, boards, clock=clock, http_client=http_client)
+                run = _collect_locked(store, boards, clock=clock, http_client=http_client, scheduled_slot=key)
             finally:
                 FETCH_PREFLIGHT.reset(token)
             report.update(

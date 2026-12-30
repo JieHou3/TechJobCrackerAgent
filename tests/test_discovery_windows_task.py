@@ -67,6 +67,11 @@ def test_registration_is_not_runtime_evidence(feed, monkeypatch):
 
     assert status()["matches_version"]
     assert status()["last_tick_matches"] is None
+    ticks = [dict(state=s, runtime=dict(fingerprint="old")) for s in ("running", "interrupted")]
+    monkeypatch.setattr(tasks, "read_ticks", lambda _: ticks)
+    assert status()["last_tick_matches"] is None
+    ticks.append(dict(state="partial", runtime=dict(fingerprint="old")))
+    assert status()["last_tick_matches"] is False
     for field, value in [
         ("command", "old.exe"),
         ("working_directory", "elsewhere"),

@@ -145,6 +145,7 @@ def _split(db: sqlite3.Connection) -> int:
             "analysis_queue",
             "discovery_events",
             "discovery_ticks",
+            "discovery_tick_interruptions",
             "sqlite_sequence",
         }
         for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'"):
