@@ -219,7 +219,7 @@ def review(state, payload, digest, secret):
             ).fetchone()
             if row and row["status"] == "awaiting_user":
                 expected = _report(identity, row["id"], row["started"], row["finished"])
-                if json.loads(row["report"]) != expected:
+                if not isinstance(row["report"], str) or json.loads(row["report"]) != expected:
                     raise ValueError("Rehearsal changed")
                 return expected
             run = uuid4().hex

@@ -919,7 +919,35 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                     with page.expect_download() as pending:
                         button.click()
                     assert pending.value.path().read_bytes() == b"synthetic"
+                    demo = page.get_by_role("button", name="本机演练 · 打开或继续")
                     if with_cache:
+                        with httpx.Client(base_url=url, trust_env=False) as anonymous:
+                            assert anonymous.post("/rehearsal", json=attachment).status_code == 403
+                        for extra in ({"url": "https://invalid.example"}, {"path": "file"}, {"submit": True}):
+                            assert client.post("/rehearsal", json=attachment | extra).status_code == 409
+                        activity = []
+                        page.on("request", lambda req: activity.append(req.url))
+                        demo.evaluate("(b)=>{b.click();b.click()}")
+                        report = page.get_by_label("本机演练复核报告")
+                        report.get_by_text("模拟回读通过 5 项 · 本人待核 3 项", exact=True).wait_for(timeout=30000)
+                        assert activity.count(url + "/rehearsal") == 1
+                        assert all(link.startswith(url + "/") for link in activity)
+                        assert "外发 0 · 提交 0" in report.inner_text()
+                        assert "签证担保" in report.inner_text()
+                        number = report.inner_text()
+                        page.reload()
+                        page.select_option("#queue", "prepare")
+                        page.get_by_text("继续上次申请", exact=True).click()
+                        demo.click()
+                        report.get_by_text("模拟回读通过 5 项 · 本人待核 3 项", exact=True).wait_for()
+                        assert report.inner_text() == number
+                        with closing(wb.private(state, False)) as db, db:
+                            db.execute("UPDATE rehearsals SET report=NULL WHERE status='awaiting_user'")
+                        with page.expect_response(lambda resp: resp.url == url + "/rehearsal") as failed:
+                            demo.click()
+                        assert failed.value.status == 409
+                        report.get_by_text("演练未通过", exact=False).wait_for()
+                        assert "模拟回读通过" not in report.inner_text() and button.is_enabled()
                         review = page.get_by_text("核对本机申请题与附件")
                         review.click()
                         page.get_by_text("<img> Synthetic question", exact=False).click()
@@ -983,7 +1011,11 @@ def test_review_attachment_http(pilot, monkeypatch, with_cache):
                             assert current["version"] == 2 and current["questions"][0]["follow_up"] == []
                         finally:
                             store.db.close()
+                    else:
+                        assert demo.count() == 0
+                        assert client.post("/rehearsal", json=attachment).status_code == 409
                     seq = change("later", seq)
+                    assert client.post("/rehearsal", json=attachment).status_code == 409
                     assert client.post("/attachment", json=attachment).status_code == 409
                     change("prepare", seq)
                     assert client.post("/attachment", json=attachment).status_code == 409

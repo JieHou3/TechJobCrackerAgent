@@ -217,6 +217,7 @@ def server(
                     "/reopen",
                     "/archives",
                     "/attachment",
+                    "/rehearsal",
                     "/application-check",
                     "/application-follow-up",
                     "/application-fetch",
@@ -245,7 +246,11 @@ def server(
                 if not 0 < size <= 16384:
                     raise ValueError
                 payload = json.loads(self.rfile.read(size))
-                if self.path == "/application-fetch":
+                if self.path == "/rehearsal":
+                    from .rehearsal import review
+
+                    result = review(state, payload, resume_digest, draft_secret)
+                elif self.path == "/application-fetch":
                     from .workbench_prep import fetch_questions
 
                     if not fetching.acquire(blocking=False):

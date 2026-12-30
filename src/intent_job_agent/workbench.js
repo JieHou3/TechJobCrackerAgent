@@ -196,6 +196,7 @@ function reviews(panel,r,d){
               choices.onchange=()=>openDraft(true,choices.value);
               result.append(node("small","切换归档（UTC）"),choices)
             }
+            if(r.source==="greenhouse") addRehearsal(result,r,d.ticket);
             applicationCheck(result,r,d.ticket);
           }catch{
             result.textContent=saved?"所选归档无法核验。请另选一份或重新生成。":"未生成。请核对岗位版本、底稿方向是否明确、匹配证据及单页编译。";
@@ -436,3 +437,46 @@ async function monitor(){
 }
 monitor();setInterval(monitor,15000);
 load().then(monitor).catch(()=>el("time").textContent="快照不可用，请检查本机同步状态。");
+
+function addRehearsal(panel, card, ticket) {
+  const start=node("button","本机演练 · 打开或继续");
+  const report=node("section","");
+  report.setAttribute("aria-label","本机演练复核报告");
+  report.setAttribute("aria-live","polite");
+  const help=node("p","使用虚构资料和模拟 PDF。不会打开招聘网站、上传你的简历或提交申请。");
+  const labels={first_name:"名",last_name:"姓",email:"邮箱",office:"办公地点",resume:"模拟 PDF"};
+  const reasons={
+    sponsorship:"签证担保 · 按雇主原题核对当前和未来需求",
+    graduation_plan:"毕业日期 · 核对届时的真实计划",
+    personal_consent:"条款声明 · 由本人阅读并决定"
+  };
+  start.onclick=async()=>{
+    if(start.disabled)return;
+    start.disabled=true;
+    report.textContent="正在复核归档与本机演练记录…";
+    try {
+      const reply=await fetch("/rehearsal",{method:"POST",
+        headers:{"Content-Type":"application/json","X-Inbox":feed.token},
+        body:JSON.stringify({post:card.post,version:card.version,ticket})});
+      if(!reply.ok)throw Error();
+      const data=await reply.json();
+      if(!start.isConnected)return;
+      if(!data.synthetic||data.status!=="awaiting_user"||data.post!==card.post||
+         data.version!==card.version||data.name!==ticket.split(".")[0]||
+         data.requests!==0||data.submits!==0)throw Error();
+      const passed=data.fields.filter(f=>f.result==="verified");
+      const manual=data.fields.filter(f=>f.result==="needs_review");
+      const list=node("ul","");
+      for(const field of manual)list.append(node("li",reasons[field.reason]));
+      report.replaceChildren(
+        node("h3","模拟回读通过 "+passed.length+" 项 · 本人待核 "+manual.length+" 项"),
+        node("p",passed.map(f=>labels[f.name]).join("、")),
+        list,node("p","外发 "+data.requests+" · 提交 "+data.submits+" · 仅限本机演练"),
+        node("small","演练 "+data.id.slice(0,12)+" · "+fmt(data.finished)+" PT · 归档 "+data.name)
+      );
+    } catch {
+      report.textContent="演练未通过或正在运行。请稍后重开归档，核对岗位、PDF 和本机浏览器。仍可手工复核。";
+    } finally {start.disabled=false}
+  };
+  panel.append(start,help,report);
+}
